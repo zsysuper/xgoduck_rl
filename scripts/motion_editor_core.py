@@ -1,0 +1,360 @@
+"""Motion data and single-robot playback, independent of Viser and training."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+import json
+import math
+import os
+from pathlib import Path
+import tempfile
+
+import mujoco
+import numpy as np
+
+
+DEFAULT_XML = Path(__file__).resolve().parents[1] / "src/mjlab_microduck/robot/xgoduck/scene_walk.xml"
+METHODS = ("linear", "cubic", "quintic")
+MAX_BYTES = 2 * 1024 * 1024
+MAX_FRAMES = 1000
+MIN_INTERVAL = 0.02
+
+
+def finite_number(value, label: str) -> float:
+    if isinstance(value, bool) or not isinstance(value, (float, int)):
+        raise ValueError(f"{label}必须是数字。")
+    try:
+        value = float(value)
+    except OverflowError as exc:
+        raise ValueError(f"{label}超出可用数值范围。") from exc
+    if not math.isfinite(value):
+        raise ValueError(f"{label}必须是有限数值。")
+    return value
+
+
+@dataclass
+class Keyframe:
+    name: str
+    time: float
+    angles: np.ndarray
+
+
+@dataclass
+class Motion:
+    joint_names: tuple[str, ...]
+    frames: list[Keyframe]
+    interpolation: str = "quintic"
+
+    @property
+    def duration(self) -> float:
+        return self.frames[-1].time
+
+    def sample(self, time_s: float) -> np.ndarray:
+        if time_s <= 0 or len(self.frames) == 1:
+            return self.frames[0].angles.copy()
+        if time_s >= self.duration:
+            return self.frames[-1].angles.copy()
+        index = int(np.searchsorted([f.time for f in self.frames], time_s, side="right") - 1)
+        left, right = self.frames[index:index + 2]
+        u = (time_s - left.time) / (right.time - left.time)
+        if self.interpolation == "cubic":
+            s = 3 * u**2 - 2 * u**3
+        elif self.interpolation == "quintic":
+            s = 10 * u**3 - 15 * u**4 + 6 * u**5
+        else:
+            s = u
+        return left.angles + s * (right.angles - left.angles)
+
+    def to_bytes(self) -> bytes:
+        return (json.dumps({
+            "version": 1, "unit": "rad", "joint_names": list(self.joint_names),
+            "interpolation": self.interpolation,
+            "frames": [{"name": f.name, "time": f.time, "angles": f.angles.tolist()}
+                       for f in self.frames],
+        }, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
+
+    @classmethod
+    def from_bytes(cls, raw: bytes, names: tuple[str, ...], limits: np.ndarray) -> Motion:
+        if len(raw) > MAX_BYTES:
+            raise ValueError("动作文件超过2 MB。")
+        try:
+            obj = json.loads(raw.decode("utf-8-sig"))
+        except (ValueError, UnicodeError, RecursionError) as exc:
+            raise ValueError("文件不是有效的 UTF-8 JSON。") from exc
+        if not isinstance(obj, dict) or type(obj.get("version")) is not int or obj["version"] != 1:
+            raise ValueError("动作文件 version 必须为1。")
+        if obj.get("unit") != "rad":
+            raise ValueError("动作文件 unit 必须为 rad；界面输入的度数会自动转换。")
+        supplied = obj.get("joint_names")
+        if (not isinstance(supplied, list) or not all(isinstance(n, str) for n in supplied)
+                or len(supplied) != len(names) or set(supplied) != set(names)):
+            raise ValueError("文件的关节名称必须与当前模型完全一致。")
+        method = obj.get("interpolation")
+        if method not in METHODS:
+            raise ValueError("interpolation 必须是 linear、cubic 或 quintic。")
+        rows = obj.get("frames")
+        if not isinstance(rows, list) or not 1 <= len(rows) <= MAX_FRAMES:
+            raise ValueError(f"动作需要1至{MAX_FRAMES}个关键帧。")
+        permutation = [supplied.index(n) for n in names]
+        frames = []
+        for i, row in enumerate(rows):
+            if not isinstance(row, dict):
+                raise ValueError(f"关键帧{i}格式错误。")
+            label = row.get("name")
+            if not isinstance(label, str) or not label.strip() or len(label) > 80:
+                raise ValueError(f"关键帧{i}需要1至80字的名称。")
+            t = finite_number(row.get("time"), f"关键帧{i}时间")
+            if t < 0 or t > 3600 or (i == 0 and t != 0):
+                raise ValueError("首帧时间必须为0，动作时间范围为0至3600秒。")
+            if frames and t - frames[-1].time < MIN_INTERVAL - 1e-9:
+                raise ValueError(f"关键帧{i}时间必须比上一帧晚至少0.02秒。")
+            angles = row.get("angles")
+            if not isinstance(angles, list) or len(angles) != len(names):
+                raise ValueError(f"关键帧{i}需要{len(names)}个关节角。")
+            angles = np.array([finite_number(v, f"关键帧{i}角度") for v in angles])[permutation]
+            outside = (angles < limits[:, 0] - 1e-8) | (angles > limits[:, 1] + 1e-8)
+            if outside.any():
+                j = int(np.flatnonzero(outside)[0])
+                raise ValueError(f"关键帧{i}的 {names[j]} 超出关节限位。")
+            frames.append(Keyframe(label.strip(), t, angles))
+        return cls(names, frames, method)
+
+
+class MotionEditor:
+    """All methods are called under the UI's shared lock. No worker mutates physics."""
+
+    def __init__(self, xml: Path = DEFAULT_XML):
+        self.model = mujoco.MjModel.from_xml_path(str(xml.resolve(strict=True)))
+        self.data = mujoco.MjData(self.model)
+        self.stand = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_KEY, "STAND")
+        if self.stand < 0 or self.model.nu != 14:
+            raise ValueError("请选择带 STAND 关键帧和14个执行器的 XgoDuck 场景。")
+        if np.any(self.model.actuator_trntype != mujoco.mjtTrn.mjTRN_JOINT):
+            raise ValueError("编辑器需要通过关节驱动的位置执行器。")
+        self.joint_ids = self.model.actuator_trnid[:, 0].copy()
+        if np.any(self.model.jnt_type[self.joint_ids] != mujoco.mjtJoint.mjJNT_HINGE):
+            raise ValueError("编辑器目前仅支持单轴转动关节。")
+        self.names = tuple(self.model.joint(int(j)).name for j in self.joint_ids)
+        if len(set(self.names)) != 14:
+            raise ValueError("执行器必须对应14个不同的关节。")
+        self.qpos_ids = self.model.jnt_qposadr[self.joint_ids].copy()
+        self.limits = self.model.jnt_range[self.joint_ids].copy()
+        self.home = self.model.key_ctrl[self.stand].copy()
+        frames = []
+        for i, (label, angle) in enumerate(zip(
+                ("站立", "正向转头", "回正", "反向转头", "结束"), (0, 20, 0, -20, 0))):
+            angles = self.home.copy()
+            angles[self.names.index("head_yaw")] = math.radians(angle)
+            frames.append(Keyframe(label, i * 0.5, angles))
+        self.motion = Motion(self.names, frames)
+        self.selected = 0
+        self.cursor = 0.0
+        self.playing = False
+        self.physics = False
+        self.loop = False
+        self.dirty = True
+        self.notice = "示例已加载。输入角度后直接编辑所选帧。"
+        self.target = self.home.copy()
+        self._remainder = 0.0
+        self.seek(0.0)
+
+    def ensure_editable(self):
+        if self.playing:
+            raise ValueError("请先暂停，再编辑动作。")
+
+    def pose(self, angles: np.ndarray):
+        """Kinematic preview only: reset base to STAND and display chosen target."""
+        mujoco.mj_resetDataKeyframe(self.model, self.data, self.stand)
+        self.data.qpos[self.qpos_ids] = angles
+        self.data.qvel[:] = 0
+        self.data.ctrl[:] = angles
+        self.target = angles.copy()
+        mujoco.mj_forward(self.model, self.data)
+
+    def seek(self, t: float):
+        t = finite_number(t, "进度")
+        self.playing = False
+        self._remainder = 0.0
+        self.cursor = float(np.clip(t, 0, self.motion.duration))
+        self.pose(self.motion.sample(self.cursor))
+
+    def select(self, index: int):
+        self.ensure_editable()
+        if not 0 <= index < len(self.motion.frames):
+            raise ValueError("关键帧不存在。")
+        self.selected = index
+        self.seek(self.motion.frames[index].time)
+
+    def set_joint(self, index: int, degrees: float):
+        self.ensure_editable()
+        angle = math.radians(finite_number(degrees, "角度"))
+        if not self.limits[index, 0] - 1e-8 <= angle <= self.limits[index, 1] + 1e-8:
+            lo, hi = np.degrees(self.limits[index])
+            raise ValueError(f"{self.names[index]} 的角度范围为 {lo:.2f}° 至 {hi:.2f}°。")
+        self.motion.frames[self.selected].angles[index] = angle
+        self.dirty = True
+        self.seek(self.motion.frames[self.selected].time)
+
+    def rename(self, name: str):
+        self.ensure_editable()
+        if not name.strip() or len(name) > 80:
+            raise ValueError("帧名称需要1至80个字符。")
+        self.motion.frames[self.selected].name = name.strip()
+        self.dirty = True
+
+    def set_time(self, t: float):
+        self.ensure_editable()
+        t = finite_number(t, "关键帧时间")
+        frames, i = self.motion.frames, self.selected
+        if i == 0 and t != 0:
+            raise ValueError("第一帧时间固定为0。")
+        if t > 3600 or t < 0:
+            raise ValueError("关键帧时间需要在0至3600秒内。")
+        if i and t - frames[i - 1].time < MIN_INTERVAL - 1e-9:
+            raise ValueError("该帧时间需比上一帧晚至少0.02秒。")
+        if i + 1 < len(frames) and frames[i + 1].time - t < MIN_INTERVAL - 1e-9:
+            raise ValueError("该帧时间需比下一帧早至少0.02秒。")
+        frames[i].time = t
+        self.dirty = True
+        self.seek(t)
+
+    def add(self):
+        self.ensure_editable()
+        frames, i = self.motion.frames, self.selected
+        if len(frames) >= MAX_FRAMES:
+            raise ValueError(f"最多保存{MAX_FRAMES}个关键帧。")
+        t = ((frames[i].time + frames[i + 1].time) / 2 if i + 1 < len(frames)
+             else frames[i].time + 0.5)
+        if t - frames[i].time < MIN_INTERVAL - 1e-9 or t > 3600:
+            raise ValueError("相邻帧间隔太短，先延长时间再插入。")
+        frames.insert(i + 1, Keyframe("新姿态", t, self.target.copy()))
+        self.dirty = True
+        self.select(i + 1)
+
+    def delete(self):
+        self.ensure_editable()
+        frames = self.motion.frames
+        if len(frames) == 1:
+            raise ValueError("至少保留一个关键帧。")
+        frames.pop(self.selected)
+        offset = frames[0].time
+        for f in frames:
+            f.time -= offset
+        self.dirty = True
+        self.select(min(self.selected, len(frames) - 1))
+
+    def stand_pose(self):
+        self.ensure_editable()
+        self.motion.frames[self.selected].angles = self.home.copy()
+        self.dirty = True
+        self.select(self.selected)
+
+    def set_method(self, method: str):
+        self.ensure_editable()
+        if method not in METHODS:
+            raise ValueError("未知插值方式。")
+        self.motion.interpolation = method
+        self.dirty = True
+        self.seek(self.cursor)
+
+    def set_physics(self, value: bool):
+        self.physics = value
+        self.seek(self.cursor)
+
+    def play(self):
+        if self.motion.duration == 0:
+            raise ValueError("至少需要两个关键帧才能播放。")
+        if self.cursor >= self.motion.duration - 1e-9:
+            self.seek(0)
+        self._remainder = 0.0
+        self.playing = True
+
+    def pause(self):
+        self.playing = False
+
+    def advance(self, elapsed: float):
+        if not self.playing:
+            return
+        self._remainder += min(max(elapsed, 0.0), 0.1)
+        dt = self.model.opt.timestep
+        while self._remainder >= dt and self.playing:
+            self._remainder -= dt
+            if self.physics:
+                self.data.ctrl[:] = self.motion.sample(self.cursor)
+                self.target = self.data.ctrl.copy()
+                mujoco.mj_step(self.model, self.data)
+            self.cursor = min(self.cursor + dt, self.motion.duration)
+            if not self.physics:
+                self.pose(self.motion.sample(self.cursor))
+            if not np.isfinite(self.data.qpos).all() or not np.isfinite(self.data.qvel).all():
+                self.playing = False
+                self.seek(0)
+                self.notice = "物理状态异常，已停止并恢复第一帧。请放慢动作或减小角度。"
+                break
+            if self.physics:
+                mujoco.mj_forward(self.model, self.data)
+                trunk = self.model.body("trunk_base").id
+                if self.data.xmat[trunk, 8] < math.cos(math.radians(70)) or self.data.qpos[2] < 0.04:
+                    self.playing = False
+                    self.notice = "检测到失稳，回放已暂停。可切换姿态预览检查动作，或延长帧间时间。"
+                    break
+            if self.cursor >= self.motion.duration - 1e-9:
+                if self.loop:
+                    self.cursor = 0
+                    self.pose(self.motion.frames[0].angles)
+                else:
+                    self.playing = False
+                    self.data.ctrl[:] = self.motion.frames[-1].angles
+                    self.target = self.data.ctrl.copy()
+                    self.notice = "回放完成，已停在末帧。"
+
+    def load(self, raw: bytes):
+        # Validate everything before replacing live state, including when playing.
+        motion = Motion.from_bytes(raw, self.names, self.limits)
+        self.motion = motion
+        self.selected = 0
+        self.seek(0)
+        self.dirty = False
+        self.notice = f"已读取 {len(motion.frames)} 个关键帧。"
+
+
+def action_path(directory: Path, name: str) -> Path:
+    if not isinstance(name, str) or not name.strip() or len(name) > 100:
+        raise ValueError("请输入1至100个字符的文件名。")
+    name = name.strip()
+    if "/" in name or "\\" in name or name in (".", "..") or any(ord(c) < 32 for c in name):
+        raise ValueError("请输入动作文件名，不含目录路径。")
+    if not name.lower().endswith(".json"):
+        name += ".json"
+    directory = directory.resolve()
+    path = directory / name
+    if path.resolve().parent != directory or path.is_symlink():
+        raise ValueError("动作文件必须位于指定目录内。")
+    return path
+
+
+def save_motion(directory: Path, name: str, motion: Motion) -> Path:
+    path = action_path(directory, name)
+    raw = motion.to_bytes()
+    directory.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=directory, suffix=".tmp", delete=False) as stream:
+            temporary = Path(stream.name)
+            stream.write(raw)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    return path
+
+
+def read_motion(directory: Path, name: str) -> bytes:
+    path = action_path(directory, name)
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_BYTES + 1)
+    if len(raw) > MAX_BYTES:
+        raise ValueError("动作文件超过2 MB。")
+    return raw

@@ -1,0 +1,4 @@
+# CPU-only browser editor; versions already used by uv.lock.
+mujoco==3.10.0
+viser==1.0.30
+mjviser==0.0.14

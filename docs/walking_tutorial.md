@@ -1039,7 +1039,16 @@ uv run python docs/head_turn_lesson.py play \
 
 ### 15.4 如果想精确设计一段关节动作
 
-先运行完整示例 [cubic_motion_play.py](cubic_motion_play.py)。它加载 STAND，把全部14个舵机目标初始化为站立角，再用五次平滑插值回放头部 `0° → +20° → 0° → −20° → 0°`；每段默认0.5秒，完整序列2秒，其余关节保持 STAND 目标。每段两端的目标速度和加速度均为零。这是普通 MuJoCo 位置执行器回放，不运行 PPO，也没有接入训练环境的 BAM 模型。
+**浏览器编辑入口：**现在可以用 Python + Viser 编辑14个关节的角度和关键帧，选择线性、三次或五次插值，切换姿态预览与物理回放，并保存、下载或导入 JSON。默认仍为五次平滑、每段0.5秒的转头示例。
+
+```bash
+.viewer-venv/bin/python -m pip install -r scripts/requirements-motion-editor.txt
+.viewer-venv/bin/python scripts/motion_editor.py
+```
+
+打开终端打印的网址（默认 `http://127.0.0.1:8080`），先编辑关键帧，再预览、物理回放，最后保存。此入口使用普通 Python，无需 `mjpython`、CUDA 或桌面窗口。姿态预览不测试平衡，物理回放使用 XML 位置执行器；均不代表 BAM 或真机验收。详细操作与远程访问见 [动作编辑器说明](motion_editor.md)。
+
+如果希望直接用脚本回放，可运行完整示例 [cubic_motion_play.py](cubic_motion_play.py)。它加载 STAND，把全部14个舵机目标初始化为站立角，再用五次平滑插值回放头部 `0° → +20° → 0° → −20° → 0°`；每段默认0.5秒，完整序列2秒，其余关节保持 STAND 目标。每段两端的目标速度和加速度均为零。这是普通 MuJoCo 位置执行器回放，不运行 PPO，也没有接入训练环境的 BAM 模型。
 
 ![五次平滑的角度进度](walking_tutorial_assets/equations/quintic_smoothing.svg)
 

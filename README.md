@@ -65,6 +65,18 @@ uv run play Mjlab-Velocity-Swizzle-XgoDuck
 
 Pass `--checkpoint-file path/to/model_XXXX.pt` to choose a specific checkpoint.
 
+## Browser motion editor (CPU / Mac)
+
+Edit all 14 joints and keyframes in a browser, preview smooth motion, and save/load JSON actions. No CUDA or training environment is needed:
+
+```bash
+python3.12 -m venv .viewer-venv
+.viewer-venv/bin/python -m pip install -r scripts/requirements-motion-editor.txt
+.viewer-venv/bin/python scripts/motion_editor.py
+```
+
+Open the printed URL (default `http://127.0.0.1:8080`). See the [motion editor guide](docs/motion_editor.md) for controls, physics playback, and SSH access.
+
 ## ONNX
 
 Export bakes observation normalization into the graph. Run it from the repository root and point it at a trained checkpoint:
