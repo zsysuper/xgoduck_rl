@@ -1039,7 +1039,9 @@ uv run python docs/head_turn_lesson.py play \
 
 ### 15.4 如果想精确设计一段关节动作
 
-先运行完整示例 [cubic_motion_play.py](cubic_motion_play.py)。它加载 STAND，把全部14个舵机目标初始化为站立角，再用三次平滑插值回放头部 `0° → +20° → 0° → −20° → 0°`；每段默认1秒，其余关节保持 STAND 目标。这是普通 MuJoCo 位置执行器回放，不运行 PPO，也没有接入训练环境的 BAM 模型。
+先运行完整示例 [cubic_motion_play.py](cubic_motion_play.py)。它加载 STAND，把全部14个舵机目标初始化为站立角，再用五次平滑插值回放头部 `0° → +20° → 0° → −20° → 0°`；每段默认0.5秒，完整序列2秒，其余关节保持 STAND 目标。每段两端的目标速度和加速度均为零。这是普通 MuJoCo 位置执行器回放，不运行 PPO，也没有接入训练环境的 BAM 模型。
+
+![五次平滑的角度进度](walking_tutorial_assets/equations/quintic_smoothing.svg)
 
 在 Mac 的独立查看环境中执行（被动查看器必须使用 `mjpython`）：
 
@@ -1051,7 +1053,7 @@ uv run python docs/head_turn_lesson.py play \
 .viewer-venv/bin/python docs/cubic_motion_play.py --headless
 ```
 
-修改脚本中的 `times` 指定各帧时间，修改 `poses` 指定各关节的绝对目标角（rad）。`interpolate` 计算中间目标，写入 `data.ctrl` 后由物理系统执行；不直接改 `qpos` 让关节瞬移。默认只播放一次，然后保持末帧目标；`--loop` 会重复序列。该默认示例已做5秒CPU物理回放和插值端点检查，不能据此证明其他动作或真机也能稳定完成。
+修改脚本中的 `times` 指定各帧时间，修改 `poses` 指定各关节的绝对目标角（rad）。`interpolate` 计算中间目标，写入 `data.ctrl` 后由物理系统执行；不直接改 `qpos` 让关节瞬移。默认只播放一次，然后保持末帧目标；`--loop` 会重复序列。该默认示例已做3秒CPU物理回放和插值端点检查，不能据此证明其他动作或真机也能稳定完成。
 
 可以先在仿真中规定关键帧：时间 t、14 个目标角 q_ref。两帧之间做插值；线性插值 q=(1−u)q₀+u q₁，u 从 0 变到 1，表示时间推进比例。插值公式与平滑时间比例为：
 

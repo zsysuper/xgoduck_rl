@@ -1,4 +1,6 @@
-"""三次平滑插值回放：STAND → 正向转头 → 回正 → 反向转头 → 回正。
+"""五次平滑插值回放：STAND → 正向转头 → 回正 → 反向转头 → 回正。
+
+每段默认 0.5 秒，完整序列 2 秒；每段两端目标速度和加速度均为零。
 
 Mac: .viewer-venv/bin/mjpython docs/cubic_motion_play.py
 CPU: .viewer-venv/bin/python docs/cubic_motion_play.py --headless
@@ -23,21 +25,21 @@ DEFAULT_XML = (Path(__file__).resolve().parents[1] /
 
 
 def interpolate(t: float, times: np.ndarray, poses: np.ndarray) -> np.ndarray:
-    """绝对目标角（rad）。每段起止速度为零；末帧之后保持不变。"""
+    """绝对目标角（rad）。每段起止速度和加速度为零；末帧后保持不变。"""
     if t <= times[0]:
         return poses[0].copy()
     if t >= times[-1]:
         return poses[-1].copy()
     k = int(np.searchsorted(times, t, side="right") - 1)
     u = (t - times[k]) / (times[k + 1] - times[k])
-    s = 3.0 * u**2 - 2.0 * u**3
+    s = 10.0 * u**3 - 15.0 * u**4 + 6.0 * u**5
     return (1.0 - s) * poses[k] + s * poses[k + 1]
 
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--xml", type=Path, default=DEFAULT_XML)
-    parser.add_argument("--seconds-per-transition", type=float, default=1.0)
+    parser.add_argument("--seconds-per-transition", type=float, default=0.5)
     parser.add_argument("--angle-deg", type=float, default=20.0)
     parser.add_argument("--loop", action="store_true")
     parser.add_argument("--headless", action="store_true")
