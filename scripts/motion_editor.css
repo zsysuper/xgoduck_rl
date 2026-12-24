@@ -4,10 +4,13 @@ body:has(#motion-editor-style) {
   --editor-muted: #748196;
   --editor-blue: #3278ef;
   --editor-label: #44536a;
-  --editor-glass: linear-gradient(135deg, rgba(255,255,255,.10), rgba(255,255,255,.02));
-  --editor-control: rgba(255,255,255,.18);
-  --editor-control-hover: rgba(255,255,255,.30);
-  --editor-control-border: rgba(255,255,255,.30);
+  --editor-glass:
+    radial-gradient(130% 90% at 12% -8%, rgba(255,255,255,.14), transparent 42%),
+    linear-gradient(145deg, rgba(255,255,255,.075), rgba(255,255,255,.018) 44%,
+      rgba(255,255,255,.035) 100%);
+  --editor-control: rgba(255,255,255,.20);
+  --editor-control-hover: rgba(255,255,255,.34);
+  --editor-control-border: rgba(255,255,255,.36);
   --editor-separator: rgba(56,78,106,.10);
   --editor-tab-active: rgba(255,255,255,.34);
   --editor-tab-track: rgba(255,255,255,.08);
@@ -21,10 +24,13 @@ html[data-mantine-color-scheme="dark"] body:has(#motion-editor-style) {
   --editor-ink: #edf3fc;
   --editor-muted: #b2c0d4;
   --editor-label: #d1deee;
-  --editor-glass: linear-gradient(135deg, rgba(255,255,255,.07), rgba(0,0,0,.025));
-  --editor-control: rgba(255,255,255,.045);
-  --editor-control-hover: rgba(255,255,255,.10);
-  --editor-control-border: rgba(224,239,255,.14);
+  --editor-glass:
+    radial-gradient(130% 90% at 12% -8%, rgba(226,240,255,.16), transparent 42%),
+    linear-gradient(145deg, rgba(255,255,255,.095), rgba(255,255,255,.025) 45%,
+      rgba(120,166,220,.075) 100%);
+  --editor-control: rgba(255,255,255,.065);
+  --editor-control-hover: rgba(255,255,255,.13);
+  --editor-control-border: rgba(224,239,255,.18);
   --editor-separator: rgba(222,237,255,.12);
   --editor-tab-active: rgba(226,239,255,.12);
   --editor-tab-track: rgba(255,255,255,.025);
@@ -38,24 +44,28 @@ body:has(#motion-editor-style) div:has(> canvas[style*="position: absolute"]) {
 #motion-editor-style { display: none; }
 [data-testid="floating-panel"]:has(#motion-editor-style) {
   width: min(520px, calc(100vw - 48px)) !important;
-  border-radius: 26px !important;
-  border: 1px solid rgba(255, 255, 255, .34);
+  border-radius: 28px !important;
+  border: 1px solid rgba(255, 255, 255, .52);
   background: var(--editor-glass) !important;
-  backdrop-filter: blur(4px) saturate(140%);
-  -webkit-backdrop-filter: blur(4px) saturate(140%);
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.38),
-    inset 0 -1px 0 rgba(255,255,255,.10),
-    0 12px 36px rgba(18,39,68,.12), 0 2px 6px rgba(18,39,68,.04) !important;
+  backdrop-filter: blur(3px) saturate(170%);
+  -webkit-backdrop-filter: blur(3px) saturate(170%);
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.72),
+    inset 0 0 0 1px rgba(255,255,255,.08),
+    inset 0 -1px 1px rgba(255,255,255,.18),
+    inset 0 18px 34px rgba(255,255,255,.075),
+    0 24px 72px rgba(13,34,64,.20), 0 5px 16px rgba(13,34,64,.08) !important;
 }
 [data-testid="floating-panel"]:has(#motion-editor-style)::before {
   content: "";
   position: absolute;
   inset: 0;
-  padding: 1.5px;
+  padding: 1px;
   border-radius: inherit;
   pointer-events: none;
-  background: linear-gradient(145deg, rgba(255,255,255,.38), transparent 30%,
-    transparent 70%, rgba(255,255,255,.12));
+  background: linear-gradient(145deg,
+    rgba(255,255,255,.82) 0%, rgba(255,255,255,.28) 24%,
+    rgba(255,255,255,.05) 48%, rgba(255,255,255,.10) 68%,
+    rgba(255,255,255,.52) 100%);
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask-composite: exclude;
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
@@ -63,13 +73,21 @@ body:has(#motion-editor-style) div:has(> canvas[style*="position: absolute"]) {
   z-index: 2;
 }
 html[data-mantine-color-scheme="dark"] [data-testid="floating-panel"]:has(#motion-editor-style) {
-  border-color: rgba(225,239,255,.20);
-  box-shadow: inset 0 1px 0 rgba(230,242,255,.24), inset 0 -1px 0 rgba(230,242,255,.06),
-    0 14px 40px rgba(0,8,20,.22), 0 2px 6px rgba(0,8,20,.06) !important;
+  border-color: rgba(225,239,255,.28);
+  box-shadow: inset 0 1px 1px rgba(235,246,255,.42),
+    inset 0 -1px 1px rgba(230,242,255,.08),
+    inset 0 18px 34px rgba(160,205,255,.055),
+    0 24px 72px rgba(0,7,18,.34), 0 5px 16px rgba(0,7,18,.12) !important;
+}
+html[data-mantine-color-scheme="dark"] [data-testid="floating-panel"]:has(#motion-editor-style)::before {
+  background: linear-gradient(145deg,
+    rgba(232,245,255,.62) 0%, rgba(210,232,255,.20) 24%,
+    rgba(190,220,255,.04) 48%, rgba(190,220,255,.08) 68%,
+    rgba(214,235,255,.34) 100%);
 }
 [data-testid="floating-panel"]:has(#motion-editor-style) .mantine-ScrollArea-root:has(#motion-editor-style) {
-  height: var(--editor-content-height, auto) !important;
-  max-height: min(var(--editor-content-height, 72dvh), calc(100dvh - 108px)) !important;
+  height: var(--editor-content-height, calc(100dvh - 80px)) !important;
+  max-height: calc(100dvh - 80px) !important;
 }
 .editor-height-grip {
   position: absolute;
@@ -324,8 +342,8 @@ body:has(#motion-editor-style) .mantine-Tabs-tab:focus-visible { outline: 2px so
 @media (max-width: 575px) {
   body:has(#motion-editor-style) .mantine-Paper-root:has(#motion-editor-style):not([data-with-border]) {
     background: var(--editor-glass);
-    backdrop-filter: blur(4px) saturate(130%);
-    -webkit-backdrop-filter: blur(4px) saturate(130%);
+    backdrop-filter: blur(4px) saturate(165%);
+    -webkit-backdrop-filter: blur(4px) saturate(165%);
     border-radius: 24px 24px 0 0;
   }
   .editor-title { margin-top: 4px; }
