@@ -12,6 +12,7 @@ wheels/
 venv/
 .env
 .env.*
+.viewer-venv/
 !.env.example
 AGENTS.md
 CLAUDE.md
@@ -67,3 +68,4 @@ claude_experiments/
 backup_onnx/
 src/mjlab_microduck/robot/microduck.bak/
 src/mjlab_microduck/robot/microduck_test/
+gpuprof
