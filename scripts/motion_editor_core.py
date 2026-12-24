@@ -230,6 +230,7 @@ class MotionEditor:
             frames.append(Keyframe(label, i * 0.5, angles))
         self.motion = Motion(self.names, frames)
         self.selected = 0
+        self._deleted_frame: tuple[int, Keyframe, float] | None = None
         self.cursor = 0.0
         self.playing = False
         self.physics = True
@@ -290,14 +291,16 @@ class MotionEditor:
         self.seek(self.motion.frames[self.selected].time)
 
     def rename(self, name: str):
-        self.ensure_editable()
-        if not name.strip() or len(name) > 80:
-            raise ValueError("帧名称需要1至80个字符。")
-        self.motion.frames[self.selected].name = name.strip()
-        self.dirty = True
+        self.set_frame_details(name, self.motion.frames[self.selected].time)
 
     def set_time(self, t: float):
+        self.set_frame_details(self.motion.frames[self.selected].name, t)
+
+    def set_frame_details(self, name: str, t: float):
+        """Validate both fields before committing any part of an edit."""
         self.ensure_editable()
+        if not isinstance(name, str) or not name.strip() or len(name) > 80:
+            raise ValueError("帧名称需要1至80个字符。")
         t = finite_number(t, "关键帧时间")
         frames, i = self.motion.frames, self.selected
         if i == 0 and t != 0:
@@ -308,34 +311,77 @@ class MotionEditor:
             raise ValueError("该帧时间需比上一帧晚至少0.02秒。")
         if i + 1 < len(frames) and frames[i + 1].time - t < MIN_INTERVAL - 1e-9:
             raise ValueError("该帧时间需比下一帧早至少0.02秒。")
+        time_changed = frames[i].time != t
+        if frames[i].name == name.strip() and not time_changed:
+            return
+        frames[i].name = name.strip()
         frames[i].time = t
         self.dirty = True
-        self.seek(t)
+        if time_changed:
+            self._deleted_frame = None
+            self.seek(t)
 
-    def add(self):
+    def add(self, *, duplicate: bool = False):
         self.ensure_editable()
         frames, i = self.motion.frames, self.selected
         if len(frames) >= MAX_FRAMES:
             raise ValueError(f"最多保存{MAX_FRAMES}个关键帧。")
-        t = ((frames[i].time + frames[i + 1].time) / 2 if i + 1 < len(frames)
-             else frames[i].time + 0.5)
-        if t - frames[i].time < MIN_INTERVAL - 1e-9 or t > 3600:
-            raise ValueError("相邻帧间隔太短，先延长时间再插入。")
-        frames.insert(i + 1, Keyframe("新姿态", t, self.target.copy()))
+        angles = (frames[i].angles if duplicate else self.target).copy()
+        base_name = f"{frames[i].name[:77]} 副本" if duplicate else "新姿态"
+        # Scrubbing between frames captures that exact target and time.
+        between = (not duplicate and 0 < self.cursor < self.duration
+                   and all(abs(f.time - self.cursor) > 1e-9 for f in frames))
+        if between:
+            index = int(np.searchsorted([f.time for f in frames], self.cursor))
+            t = self.cursor
+            if min(t - frames[index - 1].time, frames[index].time - t) < MIN_INTERVAL - 1e-9:
+                raise ValueError("插入位置距相邻帧需至少0.02秒，请稍微移动进度。")
+        else:
+            index, t = i + 1, frames[i].time + 0.5
+            if self.duration + 0.5 > 3600:
+                raise ValueError("插入后动作时长不能超过3600秒。")
+            for frame in frames[index:]:
+                frame.time += 0.5
+        used_names = {f.name for f in frames}
+        name, number = base_name, 2
+        while name in used_names:
+            suffix = f" {number}"
+            name = base_name[:80 - len(suffix)] + suffix
+            number += 1
+        frames.insert(index, Keyframe(name, t, angles))
+        self._deleted_frame = None
         self.dirty = True
-        self.select(i + 1)
+        self.select(index)
 
     def delete(self):
         self.ensure_editable()
         frames = self.motion.frames
         if len(frames) == 1:
             raise ValueError("至少保留一个关键帧。")
-        frames.pop(self.selected)
+        index = self.selected
+        removed = frames.pop(index)
         offset = frames[0].time
         for f in frames:
             f.time -= offset
+        self._deleted_frame = (index, removed, offset)
         self.dirty = True
         self.select(min(self.selected, len(frames) - 1))
+
+    @property
+    def can_undo_delete(self) -> bool:
+        return self._deleted_frame is not None
+
+    def undo_delete(self):
+        self.ensure_editable()
+        if self._deleted_frame is None:
+            raise ValueError("没有可撤销的删除。")
+        index, frame, offset = self._deleted_frame
+        for current in self.motion.frames:
+            current.time += offset
+        self.motion.frames.insert(index, frame)
+        self._deleted_frame = None
+        self.dirty = True
+        self.select(index)
 
     def stand_pose(self):
         self.ensure_editable()
@@ -412,6 +458,7 @@ class MotionEditor:
         # Validate everything before replacing live state, including when playing.
         motion = Motion.from_bytes(raw, self.names, self.limits)
         self.motion = motion
+        self._deleted_frame = None
         self.selected = 0
         self.seek(0)
         self.dirty = False

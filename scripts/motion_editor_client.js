@@ -6,6 +6,69 @@
   const dprs = [null, 0.5, 1, 1.5, 2];
   const bound = new WeakSet();
   let guiStore;
+  const frameLabels = new Set([
+    "帧名称", "帧时间 (s)", "帧列表", "跳转到帧", "上一帧", "下一帧",
+    "应用修改", "还原修改", "插入姿态", "复制帧", "删除帧", "撤销删除", "恢复站立",
+  ]);
+  const composing = new WeakSet();
+  function frameForm(target) {
+    if (!(target instanceof Element)) return null;
+    const form = target.closest("form");
+    return form?.querySelector("#editor-frame-fields-marker") ? form : null;
+  }
+  document.addEventListener("compositionstart", (event) => {
+    if (frameForm(event.target)) composing.add(event.target);
+  });
+  document.addEventListener("compositionend", (event) => composing.delete(event.target));
+  document.addEventListener("keydown", (event) => {
+    const form = frameForm(event.target);
+    if (!form) return;
+    if (event.isComposing || composing.has(event.target)) return;
+    if (event.key === "Escape") {
+      event.preventDefault();
+      event.stopPropagation();
+      Array.from(form.querySelectorAll("button"))
+        .find((button) => button.textContent.trim() === "还原修改")?.click();
+    }
+  }, true);
+  document.addEventListener("submit", (event) => {
+    const form = frameForm(event.target);
+    if (form && Array.from(form.querySelectorAll("input")).some((input) => composing.has(input))) {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, true);
+  document.addEventListener("focusout", (event) => {
+    const form = frameForm(event.target);
+    if (!form || !(event.target instanceof HTMLInputElement)
+        || composing.has(event.target) || form.contains(event.relatedTarget)) return;
+    form.requestSubmit();
+  });
+  function decorateFrameControls() {
+    const marker = document.querySelector("#editor-frame-list-marker");
+    const wrapper = marker?.parentElement.nextElementSibling;
+    const editable = document.querySelector(".editor-frame-summary")?.dataset.editable === "true";
+    wrapper?.querySelectorAll("button").forEach((button) => {
+      // Viser's button group rejects disabled=True on the Python API.
+      button.disabled = !editable;
+      button.setAttribute("aria-pressed", String(button.textContent.trim().startsWith("●")));
+    });
+    const form = document.querySelector("#editor-frame-fields-marker")?.closest("form");
+    if (!form) return;
+    const invalid = form.querySelector('[data-error="true"]');
+    form.querySelectorAll("input").forEach((input) => {
+      const row = input.closest(".mantine-Flex-root");
+      const label = row?.querySelector("label");
+      if (label) {
+        input.id = label.htmlFor;
+        input.setAttribute("aria-invalid", String(Boolean(invalid)));
+        input.setAttribute("aria-describedby", "editor-frame-feedback");
+        if (label.textContent === "帧时间 (s)") input.inputMode = "decimal";
+      }
+    });
+    const feedback = form.querySelector(".editor-frame-feedback");
+    if (feedback) feedback.id = "editor-frame-feedback";
+  }
   function validate(value) {
     const result = {};
     if (!value || typeof value !== "object" || Array.isArray(value)) return result;
@@ -64,9 +127,20 @@
   new MutationObserver(() => {
     if (scheduled) return;
     scheduled = true;
-    requestAnimationFrame(() => { scheduled = false; attachHeightGrip(); });
+    requestAnimationFrame(() => { scheduled = false; attachHeightGrip(); decorateFrameControls(); });
   }).observe(document.documentElement, { childList: true, subtree: true });
   window.XgoDuckPreferences = {
+    sendGuiMessage(viewer, message, fallback) {
+      const label = viewer.useGuiConfig.get(message.uuid)?.props?.label;
+      // The native shared throttle retains only one pending message. Frame
+      // fields and commands must arrive in order, including the final keystroke.
+      if (message.type === "GuiFormSubmitMessage" || message.type === "GuiFormDirtyMessage"
+          || frameLabels.has(label)) {
+        viewer.mutable.current.sendMessage(message);
+      } else {
+        fallback(message);
+      }
+    },
     bindDevStore(store) {
       if (bound.has(store)) return store;
       bound.add(store);

@@ -243,6 +243,74 @@ body:has(#motion-editor-style) div:has(> #editor-frame-actions-marker) + div + d
   width: calc(33.333% - 20px);
   vertical-align: top;
 }
+.editor-frame-summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 10px 12px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.editor-frame-summary span { color: var(--editor-muted); font-size: 11px; }
+body:has(#motion-editor-style) div:has(> :is(#editor-frame-nav-marker, #editor-frame-list-marker,
+    #editor-frame-apply-marker, #editor-frame-recovery-marker, #editor-frame-fields-marker)) {
+  display: none;
+}
+body:has(#motion-editor-style) div:has(> :is(#editor-frame-nav-marker, #editor-frame-apply-marker,
+    #editor-frame-recovery-marker)) + div,
+body:has(#motion-editor-style) div:has(> :is(#editor-frame-nav-marker, #editor-frame-apply-marker,
+    #editor-frame-recovery-marker)) + div + div {
+  display: inline-block;
+  width: calc(50% - 20px);
+  vertical-align: top;
+}
+body:has(#motion-editor-style) div:has(> #editor-frame-list-marker) + div {
+  margin: 3px 0 15px;
+}
+body:has(#motion-editor-style) div:has(> #editor-frame-list-marker) + div > .mantine-Flex-root {
+  display: block;
+}
+body:has(#motion-editor-style) div:has(> #editor-frame-list-marker) + div > .mantine-Flex-root > div:has(> .mantine-Text-root) {
+  display: none;
+}
+body:has(#motion-editor-style) div:has(> #editor-frame-list-marker) + div .mantine-Flex-root .mantine-Flex-root {
+  flex-direction: column;
+  gap: 4px;
+}
+body:has(#motion-editor-style) div:has(> #editor-frame-list-marker) + div button {
+  width: 100%;
+  height: 34px !important;
+  padding: 0 10px;
+  font-variant-numeric: tabular-nums;
+  text-align: left;
+}
+body:has(#motion-editor-style) div:has(> #editor-frame-list-marker) + div .mantine-Button-inner {
+  justify-content: flex-start;
+  height: 100%;
+  align-items: center;
+}
+body:has(#motion-editor-style) div:has(> #editor-frame-list-marker) + div .mantine-Button-label {
+  display: block;
+  line-height: 32px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+body:has(#motion-editor-style) div:has(> #editor-frame-list-marker) + div button[aria-pressed="true"] {
+  border-color: var(--editor-blue);
+  background: var(--editor-tab-active);
+  box-shadow: inset 3px 0 0 var(--editor-blue);
+  font-weight: 650;
+}
+.editor-frame-feedback { margin: 0 10px 8px; font-size: 11px; color: var(--editor-muted); }
+body:has(#motion-editor-style) form:has(#editor-frame-fields-marker) .mantine-Input-input {
+  height: 34px !important;
+  min-height: 34px !important;
+}
+.editor-frame-feedback p { margin: 4px 0; line-height: 1.6; }
+.editor-frame-feedback [role="alert"] { color: #ae263d; }
+html[data-mantine-color-scheme="dark"] .editor-frame-feedback [role="alert"] { color: #ffa7b5; }
 body:has(#motion-editor-style) .mantine-Button-root:disabled {
   opacity: .45;
   background: var(--editor-control);

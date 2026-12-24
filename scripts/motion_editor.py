@@ -17,6 +17,8 @@ import viser
 from motion_editor_client import create_server
 from motion_editor_core import (
     DEFAULT_XML,
+    MAX_FRAMES,
+    MIN_INTERVAL,
     MotionEditor,
     action_path,
     home_key_id,
@@ -46,6 +48,8 @@ class BrowserEditor:
         self._last_status = 0.0
         self.edit_controls = []
         self.joint_controls = []
+        self._details_frame = None
+        self._frame_error = ""
         self.view_path = editor.xml
         self.view_model, self.view_data = editor.model, editor.data
         self.observation_only = False
@@ -130,22 +134,46 @@ class BrowserEditor:
             self.scrub.on_update(self.guard(self.scrub_action))
         tabs = gui.add_tab_group()
         with tabs.add_tab("关键帧"):
-            self.frame_select = gui.add_dropdown("当前帧", self.frame_options())
+            self.frame_summary = gui.add_html("")
+            gui.add_html('<span id="editor-frame-nav-marker" hidden></span>')
+            self.previous_frame = gui.add_button("上一帧", icon="chevron-left")
+            self.previous_frame.on_click(self.guard(functools.partial(self.step_frame, -1)))
+            self.next_frame = gui.add_button("下一帧", icon="chevron-right")
+            self.next_frame.on_click(self.guard(functools.partial(self.step_frame, 1)))
+            gui.add_html('<span id="editor-frame-list-marker" hidden></span>')
+            self.frame_list = gui.add_button_group("帧列表", self.visible_frame_options())
+            self.frame_list.on_click(self.guard(self.select_list_frame))
+            self.frame_select = gui.add_dropdown("跳转到帧", self.frame_options(), visible=False)
             self.frame_select.on_update(self.guard(self.select_frame))
-            self.frame_name = gui.add_text("帧名称", e.motion.frames[0].name)
-            self.frame_time = gui.add_number("帧时间 (s)", initial_value=0.0, min=0.0,
-                                             max=3600.0, step=0.01)
-            self.frame_name.on_update(self.guard(self.rename_frame))
-            self.frame_time.on_update(self.guard(self.change_frame_time))
+            with gui.add_form(None) as self.frame_form:
+                gui.add_html('<span id="editor-frame-fields-marker" hidden></span>')
+                self.frame_name = gui.add_text("帧名称", e.motion.frames[0].name)
+                # Text preserves empty and partially typed numbers until commit.
+                self.frame_time = gui.add_text("帧时间 (s)", "0")
+                self.frame_feedback = gui.add_html("")
+                gui.add_html('<span id="editor-frame-apply-marker" hidden></span>')
+                self.apply_button = gui.add_button("应用修改", icon="check")
+                self.apply_button.on_click(self.guard(self.apply_frame_details))
+                self.cancel_button = gui.add_button("还原修改")
+                self.cancel_button.on_click(self.guard(self.cancel_frame_details))
+            self.frame_form.on_submit(self.guard(self.apply_frame_details))
             gui.add_html('<span id="editor-frame-actions-marker" hidden></span>')
-            self.add_button = gui.add_button("新增", icon="plus")
+            self.add_button = gui.add_button("插入姿态", icon="plus")
             self.add_button.on_click(self.guard(self.add_frame))
-            self.delete_button = gui.add_button("删除", icon="trash")
+            self.duplicate_button = gui.add_button("复制帧", icon="copy")
+            self.duplicate_button.on_click(self.guard(self.duplicate_frame))
+            self.delete_button = gui.add_button("删除帧", icon="trash")
             self.delete_button.on_click(self.guard(self.delete_frame))
+            gui.add_html('<span id="editor-frame-recovery-marker" hidden></span>')
+            self.undo_button = gui.add_button("撤销删除", icon="arrow-back-up")
+            self.undo_button.on_click(self.guard(self.undo_delete_frame))
             self.stand_button = gui.add_button("恢复站立")
             self.stand_button.on_click(self.guard(self.restore_stand))
-            self.edit_controls += [self.frame_select, self.frame_name, self.frame_time,
-                                   self.add_button, self.delete_button, self.stand_button]
+            self.edit_controls += [self.previous_frame, self.next_frame,
+                                   self.frame_select, self.frame_name, self.frame_time,
+                                   self.apply_button, self.cancel_button, self.add_button,
+                                   self.duplicate_button, self.delete_button, self.undo_button,
+                                   self.stand_button]
             groups = (("头颈", "head", ("neck_pitch", "head_pitch", "head_yaw", "head_roll")),
                       ("左腿", "left", tuple(n for n in e.names if n.startswith("left_"))),
                       ("右腿", "right", tuple(n for n in e.names if n.startswith("right_"))))
@@ -283,6 +311,14 @@ class BrowserEditor:
                 return
             with self.lock:
                 try:
+                    action = function.func if isinstance(function, functools.partial) else function
+                    if action.__name__ in {
+                        "select_frame", "select_list_frame", "step_frame", "change_joint",
+                        "add_frame", "duplicate_frame", "change_method", "change_mode",
+                        "toggle_play", "restart_action", "scrub_action", "restore_stand",
+                        "save_file", "download_file", "undo_delete_frame",
+                    }:
+                        self.commit_frame_details()
                     function(event)
                 except (ValueError, OSError) as exc:
                     self.editor.notice = str(exc)
@@ -291,7 +327,39 @@ class BrowserEditor:
         return callback
 
     def frame_options(self):
-        return tuple(f"{i:02d} · {f.time:.2f}s · {f.name}" for i, f in enumerate(self.editor.motion.frames))
+        return tuple(f"{i + 1:02d} · {f.time:.2f}s · {f.name}" for i, f in enumerate(self.editor.motion.frames))
+
+    def visible_frame_options(self):
+        e = self.editor
+        start = max(0, min(e.selected - 2, len(e.motion.frames) - 5))
+        return tuple(f"{'●' if i == e.selected else '○'} {i + 1:02d} · {f.time:.2f}s · {f.name}"
+                     for i, f in enumerate(e.motion.frames) if start <= i < start + 5)
+
+    def reset_frame_details(self):
+        f = self.editor.motion.frames[self.editor.selected]
+        self._details_frame = f
+        self.frame_name.value = f.name
+        self.frame_time.value = str(f.time)
+        self._frame_error = ""
+
+    def commit_frame_details(self):
+        if self._details_frame is not self.editor.motion.frames[self.editor.selected]:
+            return
+        try:
+            raw_time = self.frame_time.value.strip()
+            if not raw_time:
+                raise ValueError("请输入帧时间（秒）。")
+            try:
+                time_s = float(raw_time)
+            except ValueError as exc:
+                raise ValueError("帧时间需要是有效数字，例如 0.5。") from exc
+            f = self.editor.motion.frames[self.editor.selected]
+            if self.frame_name.value != f.name or time_s != f.time:
+                self.editor.set_frame_details(self.frame_name.value, time_s)
+        except ValueError as exc:
+            self._frame_error = str(exc)
+            raise
+        self.reset_frame_details()
 
     def sync_editor(self):
         e = self.editor
@@ -300,9 +368,31 @@ class BrowserEditor:
             if self.frame_select.options != opts:
                 self.frame_select.options = opts
             self.frame_select.value = opts[e.selected]
+            self.frame_select.visible = len(opts) > 5
+            visible = self.visible_frame_options()
+            if self.frame_list.options != visible:
+                self.frame_list.options = visible
             f = e.motion.frames[e.selected]
-            self.frame_name.value = f.name
-            self.frame_time.value = f.time
+            if self._details_frame is not f:
+                self.reset_frame_details()
+            self.frame_summary.content = (
+                f'<div class="editor-frame-summary" data-editable="{str(not self.observation_only and not e.playing).lower()}">'
+                f'<strong>第 {e.selected + 1} / {len(opts)} 帧</strong>'
+                f'<span>总时长 {e.duration:.2f} s</span></div>'
+            )
+            lower = e.motion.frames[e.selected - 1].time + MIN_INTERVAL if e.selected else 0
+            upper = (e.motion.frames[e.selected + 1].time - MIN_INTERVAL
+                     if e.selected + 1 < len(opts) else 3600)
+            hint = ("首帧固定为 0 秒" if e.selected == 0
+                    else f"可用时间 {lower:.2f}–{upper:.2f} s")
+            if e.selected:
+                hint += f" · 与上一帧间隔 {f.time - e.motion.frames[e.selected - 1].time:.2f} s"
+            self.frame_feedback.content = (
+                f'<div class="editor-frame-feedback" data-error="{str(bool(self._frame_error)).lower()}">'
+                f'<p>{html.escape(hint)}</p>'
+                + (f'<p role="alert">{html.escape(self._frame_error)}</p>' if self._frame_error else "")
+                + '</div>'
+            )
             self.scrub.max = max(e.duration, 0.01)
             self.scrub.value = min(round(e.cursor, 2), e.duration)
             self.scrub.disabled = self.observation_only or len(e.motion.frames) == 1
@@ -325,6 +415,11 @@ class BrowserEditor:
             self.load_button.disabled = self.observation_only or self.files.options == ("（暂无文件）",)
             self.frame_time.disabled = self.observation_only or e.playing or e.selected == 0
             self.delete_button.disabled = self.observation_only or e.playing or len(e.motion.frames) == 1
+            self.previous_frame.disabled = self.observation_only or e.playing or e.selected == 0
+            self.next_frame.disabled = self.observation_only or e.playing or e.selected == len(opts) - 1
+            self.undo_button.disabled = self.observation_only or e.playing or not e.can_undo_delete
+            self.add_button.disabled = self.observation_only or e.playing or len(opts) >= MAX_FRAMES
+            self.duplicate_button.disabled = self.add_button.disabled
             self.update_status()
 
     def update_status(self):
@@ -415,19 +510,39 @@ class BrowserEditor:
         self.editor.select(self.frame_options().index(event.target.value))
         self.editor.notice = "正在编辑所选关键帧。"
 
-    def rename_frame(self, event):
-        self.editor.rename(event.target.value)
+    def select_list_frame(self, event):
+        index = int(event.target.value.split(" · ", 1)[0][2:]) - 1
+        self.editor.select(index)
+        self.editor.notice = "正在编辑所选关键帧。"
 
-    def change_frame_time(self, event):
-        self.editor.set_time(float(event.target.value))
+    def step_frame(self, step, _):
+        self.editor.select(self.editor.selected + step)
+        self.editor.notice = "正在编辑所选关键帧。"
+
+    def apply_frame_details(self, _):
+        self.commit_frame_details()
+        self.editor.notice = "帧名称和时间已应用，记得保存动作。"
+
+    def cancel_frame_details(self, _):
+        self.reset_frame_details()
+        self.editor.notice = "已还原帧名称和时间。"
 
     def add_frame(self, _):
         self.editor.add()
-        self.editor.notice = "已新增关键帧，可修改名称、时间和角度。"
+        self.editor.notice = "已插入当前姿态并选中新帧，可继续修改名称和角度。"
+
+    def duplicate_frame(self, _):
+        self.editor.add(duplicate=True)
+        self.editor.notice = "已复制所选帧；后续帧顺延0.5秒。"
 
     def delete_frame(self, _):
+        name = self.editor.motion.frames[self.editor.selected].name
         self.editor.delete()
-        self.editor.notice = "已删除所选关键帧。"
+        self.editor.notice = f"已删除“{name}”，可点击撤销删除恢复。"
+
+    def undo_delete_frame(self, _):
+        self.editor.undo_delete()
+        self.editor.notice = "已恢复删除的帧和原时间。"
 
     def restore_stand(self, _):
         self.editor.stand_pose()

@@ -24,6 +24,8 @@ _CLIENT_HOOKS = (
      'case"ThemeConfigurationMessage":{i(window.XgoDuckPreferences.restoreTheme(p));return}'),
     ('function t4A({devSettingsStore:e}){const A=QA.useContext(St),t=e(',
      'function t4A({devSettingsStore:e}){const A=QA.useContext(St);window.XgoDuckPreferences.bindGuiStore(A.useGui);const t=e('),
+    ('function b2({containerUuid:e}){const t=QA.useContext(St).guiActions.updateGuiProps,n=zU(50).send;function i(a,r){t(a,{value:r}),n({type:"GuiUpdateMessage",uuid:a,updates:{value:r}})}return y.jsx(va.Provider,{value:{folderDepth:0,GuiContainer:uz,messageSender:n,setValue:i}',
+     'function b2({containerUuid:e}){const A=QA.useContext(St),t=A.guiActions.updateGuiProps,n=zU(50).send;function s(a){window.XgoDuckPreferences.sendGuiMessage(A,a,n)}function i(a,r){t(a,{value:r}),s({type:"GuiUpdateMessage",uuid:a,updates:{value:r}})}return y.jsx(va.Provider,{value:{folderDepth:0,GuiContainer:uz,messageSender:s,setValue:i}'),
 )
 
 
