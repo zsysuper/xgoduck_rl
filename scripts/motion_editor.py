@@ -1,4 +1,4 @@
-"""XgoDuck browser motion editor. Run with Python, not mjpython; no GPU needed."""
+"""HuskyDuck browser motion editor. Run with Python, not mjpython; no GPU needed."""
 
 from __future__ import annotations
 
@@ -10,13 +10,17 @@ import threading
 import time
 
 from mjviser import ViserMujocoScene
+import mujoco
 import numpy as np
 import viser
 
+from motion_editor_client import create_server
 from motion_editor_core import DEFAULT_XML, MotionEditor, action_path, read_motion, save_motion
 
 
 INTERPOLATIONS = {"五次平滑": "quintic", "三次平滑": "cubic", "线性": "linear"}
+REPO_ROOT = Path(__file__).resolve().parents[1]
+ROBOT_ROOT = REPO_ROOT / "src/mjlab_microduck/robot"
 JOINT_LABELS = {
     "left_hip_yaw": "左髋转向", "left_hip_roll": "左髋侧摆",
     "left_hip_pitch": "左髋前后摆", "left_knee": "左膝", "left_ankle": "左踝",
@@ -35,88 +39,121 @@ class BrowserEditor:
         self._last_status = 0.0
         self.edit_controls = []
         self.joint_controls = []
+        self.view_path = editor.xml
+        self.view_model, self.view_data = editor.model, editor.data
+        self.observation_only = False
         self.server.gui.configure_theme(
-            control_layout="fixed", control_width="large", dark_mode=False,
-            show_logo=False, show_share_button=False, brand_color=(28, 132, 98),
+            control_layout="floating", control_width="large", dark_mode=False,
+            show_logo=False, show_share_button=False, brand_color=(50, 120, 239),
         )
         self.server.scene.set_up_direction("+z")
-        self.scene = ViserMujocoScene(server, editor.model, num_envs=1)
-        self.scene.camera_tracking_enabled = False
-        # MuJoCo visual geoms (group 2) stay visible; collision geoms (group 3) stay hidden.
-        self.server.scene.add_grid(
-            "/editor/grid", width=2, height=2, cell_size=0.05, section_size=0.25,
-            cell_color=(205, 213, 217), section_color=(137, 153, 163),
-            position=(0, 0, 0.001), plane_opacity=0.0,
-        )
+        self.build_scene(editor.model, editor.data)
         self.build_gui()
 
         @server.on_client_connect
         def connect(client):
             self.set_camera(client)
 
+        # A browser can reconnect while the scene/GUI is still being constructed.
+        for client in server.get_clients().values():
+            self.set_camera(client)
         self.sync_editor()
-        self.scene.update_from_mjdata(editor.data)
 
-    @staticmethod
-    def set_camera(client):
-        client.camera.up_direction = (0.0, 0.0, 1.0)
-        client.camera.position = (0.40, -0.50, 0.32)
-        client.camera.look_at = (0.0, 0.0, 0.10)
+    def build_scene(self, model, data):
+        with self.server.atomic():
+            self.server.scene.reset()
+            self.scene = ViserMujocoScene(self.server, model, num_envs=1)
+            self.scene.camera_tracking_enabled = False
+            # Visual geoms (group 2) stay visible; collision geoms (group 3) stay hidden.
+            self.grid = self.server.scene.add_grid(
+                "/fixed_bodies/world/floor", infinite_grid=True, cell_size=0.10, section_size=0.50,
+                cell_color=(189, 208, 228), section_color=(161, 187, 215),
+                position=(0, 0, 0.001), plane_color=(231, 240, 249), plane_opacity=0.28,
+                fade_distance=100.0, fade_strength=1.5, fade_from="camera", shadow_opacity=0.12,
+            )
+            self.style_grid(hasattr(self, "appearance") and self.appearance.value == "深色")
+            self.scene.update_from_mjdata(data)
+
+    def set_camera(self, client):
+        # Size the view around the map origin; ignore the infinite ground plane.
+        mask = (self.view_model.geom_type != mujoco.mjtGeom.mjGEOM_PLANE)
+        mask &= self.view_model.geom_group < 3
+        if np.any(mask):
+            centers = self.view_data.geom_xpos[mask]
+            radii = self.view_model.geom_rbound[mask]
+            radius = max(float(np.max(np.linalg.norm(centers, axis=1) + radii)), 0.08)
+        else:
+            radius = max(self.view_model.stat.extent / 2, 0.08)
+        direction = np.array((0.8, -1.0, 0.65))
+        direction /= np.linalg.norm(direction)
+        with client.atomic():
+            client.camera.up_direction = (0.0, 0.0, 1.0)
+            client.camera.position = tuple(direction * radius / np.sin(np.radians(21)) * 1.25)
+            # Viser translates look_at when position changes: set the target LAST.
+            client.camera.look_at = (0.0, 0.0, 0.0)
+            client.camera.fov = float(np.radians(42))
 
     def build_gui(self):
         gui, e = self.server.gui, self.editor
-        gui.add_markdown("# XgoDuck 动作编辑器\n关节姿态 · 关键帧 · 平滑回放")
-        self.status = gui.add_markdown("")
-        with gui.add_folder("回放与时间", expand_by_default=True):
-            self.mode = gui.add_dropdown("回放方式", ("姿态预览", "物理回放"), initial_value="姿态预览")
+        css = Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
+        gui.add_html(f'<style>{css}</style><span id="motion-editor-style"></span>')
+        gui.add_html('<div class="editor-title"><div class="editor-symbol" aria-hidden="true">'
+                     '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">'
+                     '<path d="M6 8h12v7H6zM9 5v3m6-3v3M9 15v4m6-4v4M3 10h3m12 0h3"/>'
+                     '<path d="M9 11h.01m6 0h.01" stroke-linecap="round"/></svg></div>'
+                     '<div><h1>HuskyDuck</h1><p>动作编辑器</p></div></div>')
+        self.build_scene_controls(gui)
+        self.status = gui.add_html("")
+        with gui.add_folder("回放", expand_by_default=True):
+            self.mode = gui.add_dropdown("模式", ("姿态预览", "物理回放"), initial_value="物理回放")
             self.method = gui.add_dropdown("插值曲线", tuple(INTERPOLATIONS), initial_value="五次平滑")
             self.method.on_update(self.guard(self.change_method))
             self.edit_controls.append(self.method)
             self.mode.on_update(self.guard(self.change_mode))
-            self.transport = gui.add_button_group("播放控制", ("播放", "暂停", "回到起点"))
-            self.transport.on_click(self.guard(self.transport_action))
-            self.loop = gui.add_checkbox("循环播放", initial_value=False)
+            gui.add_html('<span id="editor-transport-marker" hidden></span>')
+            self.transport = gui.add_button("播放", icon="player-play")
+            self.transport.on_click(self.guard(self.toggle_play))
+            self.restart = gui.add_button("回到起点", icon="player-skip-back")
+            self.restart.on_click(self.guard(self.restart_action))
+            self.loop = gui.add_checkbox("循环播放", initial_value=True)
             self.loop.on_update(self.guard(self.change_loop))
-            self.scrub = gui.add_slider("动作进度 (s)", min=0.0, max=e.motion.duration,
+            self.scrub = gui.add_slider("进度 (s)", min=0.0, max=e.duration,
                                        step=0.01, initial_value=0.0)
             self.scrub.on_update(self.guard(self.scrub_action))
         tabs = gui.add_tab_group()
-        with tabs.add_tab("姿态与关键帧"):
-            self.frame_select = gui.add_dropdown("选择关键帧", self.frame_options())
+        with tabs.add_tab("关键帧"):
+            self.frame_select = gui.add_dropdown("当前帧", self.frame_options())
             self.frame_select.on_update(self.guard(self.select_frame))
             self.frame_name = gui.add_text("帧名称", e.motion.frames[0].name)
             self.frame_time = gui.add_number("帧时间 (s)", initial_value=0.0, min=0.0,
                                              max=3600.0, step=0.01)
             self.frame_name.on_update(self.guard(self.rename_frame))
             self.frame_time.on_update(self.guard(self.change_frame_time))
-            self.add_button = gui.add_button("在所选帧后新增")
+            gui.add_html('<span id="editor-frame-actions-marker" hidden></span>')
+            self.add_button = gui.add_button("新增", icon="plus")
             self.add_button.on_click(self.guard(self.add_frame))
-            self.delete_button = gui.add_button("删除所选帧")
+            self.delete_button = gui.add_button("删除", icon="trash")
             self.delete_button.on_click(self.guard(self.delete_frame))
-            self.stand_button = gui.add_button("此帧恢复 STAND")
+            self.stand_button = gui.add_button("恢复站立")
             self.stand_button.on_click(self.guard(self.restore_stand))
             self.edit_controls += [self.frame_select, self.frame_name, self.frame_time,
                                    self.add_button, self.delete_button, self.stand_button]
-            self.timeline = gui.add_html("")
-            groups = (("头颈 · 4个关节", ("neck_pitch", "head_pitch", "head_yaw", "head_roll")),
-                      ("左腿 · 5个关节", tuple(n for n in e.names if n.startswith("left_"))),
-                      ("右腿 · 5个关节", tuple(n for n in e.names if n.startswith("right_"))))
-            for label, names in groups:
-                with gui.add_folder(label, expand_by_default=label.startswith("头颈")):
+            groups = (("头颈", "head", ("neck_pitch", "head_pitch", "head_yaw", "head_roll")),
+                      ("左腿", "left", tuple(n for n in e.names if n.startswith("left_"))),
+                      ("右腿", "right", tuple(n for n in e.names if n.startswith("right_"))))
+            for label, section, names in groups:
+                with gui.add_folder(label, expand_by_default=True):
+                    gui.add_html(f'<span id="editor-joints-{section}" hidden></span>')
                     for name in names:
                         i = e.names.index(name)
                         lo, hi = np.degrees(e.limits[i])
                         value = float(np.clip(round(float(np.degrees(e.home[i])), 4), lo, hi))
-                        number = gui.add_number(f"{JOINT_LABELS[name]} (°)", initial_value=value,
-                                                min=float(lo), max=float(hi), step=0.1, hint=name)
-                        slider = gui.add_slider(f"{JOINT_LABELS[name]}滑块", min=float(lo), max=float(hi),
+                        slider = gui.add_slider(JOINT_LABELS[name], min=float(lo), max=float(hi),
                                                 step=0.1, initial_value=value, hint=name)
-                        number.on_update(self.guard(functools.partial(self.change_joint, i)))
-                        slider.on_update(self.guard(functools.partial(self.change_joint, i)))
-                        self.joint_controls.append((i, number, slider))
-                        self.edit_controls += [number, slider]
-        with tabs.add_tab("动作文件"):
-            gui.add_markdown("角度以度数编辑，文件以弧度保存。读取失败时保留当前动作。")
+                        slider.on_update(self.guard(functools.partial(self.change_joint, name)))
+                        self.joint_controls.append((name, slider))
+                        self.edit_controls.append(slider)
+        with tabs.add_tab("文件"):
             self.filename = gui.add_text("动作文件名", self.file_name)
             self.filename.on_update(self.guard(self.change_filename))
             self.save_button = gui.add_button("保存到动作目录")
@@ -130,9 +167,12 @@ class BrowserEditor:
             self.refresh_button.on_click(self.guard(self.refresh_files))
             self.upload = gui.add_upload_button("导入 JSON", mime_type="application/json,.json")
             self.upload.on_upload(self.guard(self.upload_file))
-            gui.add_markdown(f"保存目录：`{self.directory}`")
+            self.file_controls = [self.filename, self.save_button, self.download, self.files,
+                                  self.load_button, self.refresh_button, self.upload]
             self.refresh_files(None)
-        with tabs.add_tab("查看与帮助"):
+        with tabs.add_tab("设置"):
+            self.appearance = gui.add_dropdown("外观", ("本地设置", "浅色", "深色"), initial_value="本地设置")
+            self.appearance.on_update(self.guard(self.change_appearance))
             camera = gui.add_button("重置观察视角")
             camera.on_click(self.guard(lambda event: self.set_camera(event.client)))
             gui.add_markdown(
@@ -143,8 +183,82 @@ class BrowserEditor:
                 "5. 保存到动作目录或下载 JSON。\n\n"
                 "**姿态预览**直接展示目标，不测试平衡。**物理回放**使用场景的普通位置执行器，"
                 "不等同于训练中的 BAM 或真机。明显失稳时自动暂停。\n\n"
-                "鼠标拖动旋转视角，滚轮缩放。多个浏览器共享同一份动作。"
+                "拖动顶部标题栏移动编辑器，拖动底部手柄调整高度。鼠标拖动旋转视角，滚轮缩放。"
+                "Dev Settings 自动保存到当前浏览器，重启后恢复。"
+                "选择 XML 后点击加载，同一路径可重新加载；兼容场景沿用动作，其他模型进入观察模式。"
+                "多个浏览器共享同一份模型和动作。"
             )
+
+    def build_scene_controls(self, gui):
+        with gui.add_folder("模型场景", expand_by_default=True):
+            self.scene_paths = {str(p.relative_to(ROBOT_ROOT)): p.resolve()
+                                for p in sorted(ROBOT_ROOT.rglob("scene*.xml"))}
+            if self.view_path not in self.scene_paths.values():
+                self.scene_paths[str(self.view_path)] = self.view_path
+            selected = next(label for label, p in self.scene_paths.items() if p == self.view_path)
+            self.scene_select = gui.add_dropdown("XML 场景", (*self.scene_paths, "自定义路径"),
+                                                 initial_value=selected)
+            self.xml_path = gui.add_text("XML 路径", str(self.view_path), visible=False)
+            self.scene_select.on_update(self.guard(self.select_scene))
+            self.xml_path.on_update(self.guard(self.change_scene_path))
+            self.xml_load = gui.add_button("加载 XML", icon="refresh")
+            self.xml_load.on_click(self.guard(self.load_scene))
+            self.scene_status = gui.add_html("")
+
+    def select_scene(self, event):
+        self.xml_path.visible = event.target.value == "自定义路径"
+        if event.target.value in self.scene_paths:
+            self.xml_path.value = str(self.scene_paths[event.target.value])
+
+    def change_scene_path(self, event):
+        if event.target.value != str(self.scene_paths.get(self.scene_select.value, "")):
+            self.scene_select.value = "自定义路径"
+            self.xml_path.visible = True
+
+    def load_scene(self, _):
+        path = Path(self.xml_path.value).expanduser()
+        if not path.is_absolute():
+            path = REPO_ROOT / path
+        path = path.resolve(strict=True)
+        if path.suffix.lower() != ".xml":
+            raise ValueError("请选择 XML 文件。")
+        model = mujoco.MjModel.from_xml_path(str(path))
+        old = self.editor
+        candidate = None
+        try:
+            candidate = MotionEditor(path, model=model)
+            if set(candidate.names) != set(old.names):
+                raise ValueError("模型关节与当前动作不同。")
+            candidate.loop, candidate.physics = old.loop, old.physics
+            candidate.load(old.motion.to_bytes())
+            candidate.selected = old.selected
+            candidate.seek(old.cursor)
+            candidate.dirty = old.dirty
+            data = candidate.data
+            notice = f"已加载 {path.name}，沿用 {len(old.motion.frames)} 个关键帧。"
+        except ValueError as exc:
+            candidate = None
+            data = mujoco.MjData(model)
+            key = next((index for name in ("STAND", "INIT")
+                        if (index := mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_KEY, name)) >= 0),
+                       0 if model.nkey else -1)
+            if key >= 0:
+                mujoco.mj_resetDataKeyframe(model, data, key)
+            mujoco.mj_forward(model, data)
+            notice = f"模型观察模式；当前动作已保留。{exc}"
+        try:
+            self.build_scene(model, data)
+        except (ValueError, RuntimeError, OSError) as exc:
+            self.build_scene(self.view_model, self.view_data)
+            raise ValueError(f"模型显示失败：{exc}") from exc
+        old.pause()
+        if candidate is not None:
+            self.editor = candidate
+        self.view_path, self.view_model, self.view_data = path, model, data
+        self.observation_only = candidate is None
+        self.editor.notice = notice
+        for client in self.server.get_clients().values():
+            self.set_camera(client)
 
     def guard(self, function):
         def callback(event):
@@ -173,53 +287,64 @@ class BrowserEditor:
             f = e.motion.frames[e.selected]
             self.frame_name.value = f.name
             self.frame_time.value = f.time
-            self.scrub.max = max(e.motion.duration, 0.01)
-            self.scrub.value = min(round(e.cursor, 4), e.motion.duration)
-            self.scrub.disabled = len(e.motion.frames) == 1
+            self.scrub.max = max(e.duration, 0.01)
+            self.scrub.value = min(round(e.cursor, 2), e.duration)
+            self.scrub.disabled = self.observation_only or len(e.motion.frames) == 1
             self.method.value = next(label for label, method in INTERPOLATIONS.items()
                                      if method == e.motion.interpolation)
             self.mode.value = "物理回放" if e.physics else "姿态预览"
-            for i, number, slider in self.joint_controls:
+            self.loop.value = e.loop
+            self.transport.label = "暂停" if e.playing else "播放"
+            self.transport.icon = "player-pause" if e.playing else "player-play"
+            for name, slider in self.joint_controls:
+                i = e.names.index(name)
                 lo, hi = np.degrees(e.limits[i])
                 value = float(np.clip(round(float(np.degrees(f.angles[i])), 4), lo, hi))
-                number.value = value
+                slider.min, slider.max = float(lo), float(hi)
                 slider.value = value
             for control in self.edit_controls:
-                control.disabled = e.playing
-            self.frame_time.disabled = e.playing or e.selected == 0
-            self.delete_button.disabled = e.playing or len(e.motion.frames) == 1
-            self.timeline.content = self.timeline_html()
+                control.disabled = self.observation_only or e.playing
+            for control in (self.mode, self.transport, self.restart, self.loop, *self.file_controls):
+                control.disabled = self.observation_only
+            self.load_button.disabled = self.observation_only or self.files.options == ("（暂无文件）",)
+            self.frame_time.disabled = self.observation_only or e.playing or e.selected == 0
+            self.delete_button.disabled = self.observation_only or e.playing or len(e.motion.frames) == 1
             self.update_status()
 
     def update_status(self):
         e = self.editor
+        try:
+            path = str(self.view_path.relative_to(ROBOT_ROOT))
+        except ValueError:
+            path = str(self.view_path)
+        self.scene_status.content = (
+            f'<div class="editor-scene-summary">当前：{html.escape(path)}<br>'
+            f'{self.view_model.nbody - 1} 个刚体 · {self.view_model.nu} 个执行器 · '
+            f'{"模型观察" if self.observation_only else "动作编辑"}</div>'
+        )
+        if self.observation_only:
+            self.status.content = (
+                '<div class="editor-status" data-playing="false">'
+                '<div class="editor-state"><i class="editor-dot"></i>模型观察</div>'
+                f'<div class="editor-meta">{html.escape(path)}</div>'
+                f'<p class="editor-notice">{html.escape(e.notice)}</p></div>'
+            )
+            return
         state = "播放中" if e.playing else "已暂停"
-        dirty = "未保存" if e.dirty else "已保存 / 已读取"
+        dirty = "未保存" if e.dirty else "已保存"
         mode = "物理回放" if e.physics else "姿态预览"
         error = float(np.max(np.abs(np.degrees(e.target - e.data.qpos[e.qpos_ids]))))
-        extra = f" · 最大角度偏差 {error:.1f}°" if e.physics else ""
+        extra = f" · 跟踪偏差 {error:.1f}°" if e.physics else ""
         self.status.content = (
-            f"**{mode} · {state}**  \n"
-            f"{e.cursor:.2f} / {e.motion.duration:.2f} s · {len(e.motion.frames)} 帧 · {dirty}{extra}  \n"
-            f"{html.escape(e.notice)}"
+            f'<div class="editor-status" data-playing="{str(e.playing).lower()}">'
+            f'<div class="editor-status-line"><span class="editor-state"><i class="editor-dot"></i>'
+            f'{mode} · {state}</span><span class="editor-counter">{e.cursor:.2f} / {e.duration:.2f} s</span></div>'
+            f'<div class="editor-meta">{len(e.motion.frames)} 帧 · {dirty}{extra}</div>'
+            f'<p class="editor-notice">{html.escape(e.notice)}</p></div>'
         )
 
-    def timeline_html(self):
-        e = self.editor
-        rows = []
-        # The selector remains the navigation control; this is a compact overview.
-        start = max(0, e.selected - 3)
-        for i in range(start, min(len(e.motion.frames), start + 7)):
-            f = e.motion.frames[i]
-            selected = i == e.selected
-            color = "#187653" if selected else "#64748b"
-            rows.append(f'<div style="display:flex;gap:12px;padding:5px 0;color:{color};'
-                        f'font-weight:{600 if selected else 400}"><span>{i:02d}</span>'
-                        f'<span style="flex:1">{html.escape(f.name)}</span><span>{f.time:.2f} s</span></div>')
-        return '<div style="font-size:13px;line-height:20px;padding:8px 0">'+''.join(rows)+'</div>'
-
-    def change_joint(self, index, event):
-        self.editor.set_joint(index, float(event.target.value))
+    def change_joint(self, name, event):
+        self.editor.set_joint(self.editor.names.index(name), float(event.target.value))
         self.editor.notice = "姿态已更新，记得保存动作。"
 
     def change_method(self, event):
@@ -230,19 +355,41 @@ class BrowserEditor:
         self.editor.set_physics(event.target.value == "物理回放")
         self.editor.notice = "模式已切换；点击播放开始。"
 
-    def change_loop(self, event):
-        self.editor.loop = bool(event.target.value)
+    def change_appearance(self, event):
+        dark = event.target.value == "深色"
+        if event.target.value != "本地设置":
+            # Save before the following theme message restores local preferences.
+            # Per-connection messages are not replayed to future browser clients.
+            for client in self.server.get_clients().values():
+                client._websock_connection.queue_message(viser._messages.RunJavascriptMessage(
+                    source=f"window.XgoDuckPreferences.setTheme({str(dark).lower()});"
+                ))
+        self.server.gui.configure_theme(
+            control_layout="floating", control_width="large", dark_mode=dark,
+            show_logo=False, show_share_button=False, brand_color=(50, 120, 239),
+        )
+        self.style_grid(dark)
 
-    def transport_action(self, event):
-        if event.target.value == "播放":
-            self.editor.play()
-            self.editor.notice = "回放中；可随时暂停。"
-        elif event.target.value == "暂停":
+    def style_grid(self, dark):
+        self.grid.cell_color = (78, 112, 152) if dark else (189, 208, 228)
+        self.grid.section_color = (102, 139, 181) if dark else (161, 187, 215)
+        self.grid.plane_color = (30, 47, 68) if dark else (231, 240, 249)
+        self.grid.plane_opacity = 0.10 if dark else 0.28
+
+    def change_loop(self, event):
+        self.editor.set_loop(bool(event.target.value))
+
+    def toggle_play(self, _):
+        if self.editor.playing:
             self.editor.pause()
-            self.editor.notice = "已暂停，继续播放将沿当前状态推进。"
+            self.editor.notice = "已暂停。"
         else:
-            self.editor.seek(0)
-            self.editor.notice = "已回到起点。"
+            self.editor.play()
+            self.editor.notice = "循环回放中。" if self.editor.loop else "回放中。"
+
+    def restart_action(self, _):
+        self.editor.seek(0)
+        self.editor.notice = "已回到起点。"
 
     def scrub_action(self, event):
         self.editor.seek(float(event.target.value))
@@ -306,19 +453,21 @@ class BrowserEditor:
         while True:
             now = time.monotonic()
             with self.lock:
-                was_playing = self.editor.playing
-                self.editor.advance(now - previous)
+                was_playing = self.editor.playing and not self.observation_only
+                if not self.observation_only:
+                    self.editor.advance(now - previous)
                 if self._render_pending or was_playing:
-                    self.scene.update_from_mjdata(self.editor.data)
+                    with self.server.atomic():
+                        self.scene.update_from_mjdata(self.view_data)
                     self._render_pending = False
                 if now - self._last_status > 0.1 or was_playing != self.editor.playing:
-                    self.scrub.value = min(round(self.editor.cursor, 4), self.editor.motion.duration)
+                    self.scrub.value = min(round(self.editor.cursor, 2), self.editor.duration)
                     self.update_status()
                     self._last_status = now
                 if was_playing and not self.editor.playing:
                     self.sync_editor()
             previous = now
-            time.sleep(max(0.0, 1 / 30 - (time.monotonic() - now)))
+            time.sleep(max(0.0, 1 / 60 - (time.monotonic() - now)))
 
 
 def main():
@@ -335,10 +484,10 @@ def main():
     editor = MotionEditor(args.xml)
     if args.load:
         editor.load(read_motion(args.motion_dir, args.load))
-    server = viser.ViserServer(host=args.host, port=args.port, label="XgoDuck 动作编辑器")
+    server = create_server(host=args.host, port=args.port, label="HuskyDuck 动作编辑器")
     try:
         app = BrowserEditor(editor, server, args.motion_dir.resolve())
-        print(f"[READY] XgoDuck 动作编辑器 http://{args.host}:{server.get_port()}", flush=True)
+        print(f"[READY] HuskyDuck 动作编辑器 http://{args.host}:{server.get_port()}", flush=True)
         print(f"[FILES] {args.motion_dir.resolve()}", flush=True)
         app.run()
     except KeyboardInterrupt:

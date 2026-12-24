@@ -1,0 +1,335 @@
+/* Scoped to the motion editor; Viser and mjviser remain unmodified. */
+body:has(#motion-editor-style) {
+  --editor-ink: #253044;
+  --editor-muted: #748196;
+  --editor-blue: #3278ef;
+  --editor-label: #44536a;
+  --editor-glass: linear-gradient(135deg, rgba(255,255,255,.10), rgba(255,255,255,.02));
+  --editor-control: rgba(255,255,255,.18);
+  --editor-control-hover: rgba(255,255,255,.30);
+  --editor-control-border: rgba(255,255,255,.30);
+  --editor-separator: rgba(56,78,106,.10);
+  --editor-tab-active: rgba(255,255,255,.34);
+  --editor-tab-track: rgba(255,255,255,.08);
+  --editor-stage: radial-gradient(ellipse at 88% 18%, rgba(125,174,218,.75), transparent 48%),
+    radial-gradient(ellipse at 12% 80%, rgba(164,194,206,.42), transparent 48%),
+    linear-gradient(145deg, #f0f4f7, #c8d8e7);
+  --mantine-font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", "PingFang SC", sans-serif;
+  color: var(--editor-ink);
+}
+html[data-mantine-color-scheme="dark"] body:has(#motion-editor-style) {
+  --editor-ink: #edf3fc;
+  --editor-muted: #b2c0d4;
+  --editor-label: #d1deee;
+  --editor-glass: linear-gradient(135deg, rgba(255,255,255,.07), rgba(0,0,0,.025));
+  --editor-control: rgba(255,255,255,.045);
+  --editor-control-hover: rgba(255,255,255,.10);
+  --editor-control-border: rgba(224,239,255,.14);
+  --editor-separator: rgba(222,237,255,.12);
+  --editor-tab-active: rgba(226,239,255,.12);
+  --editor-tab-track: rgba(255,255,255,.025);
+  --editor-stage: radial-gradient(ellipse at 88% 18%, rgba(50,94,148,.60), transparent 48%),
+    radial-gradient(ellipse at 12% 80%, rgba(53,81,102,.40), transparent 48%),
+    linear-gradient(145deg, #111b29, #263b54);
+}
+body:has(#motion-editor-style) div:has(> canvas[style*="position: absolute"]) {
+  background: var(--editor-stage) !important;
+}
+#motion-editor-style { display: none; }
+[data-testid="floating-panel"]:has(#motion-editor-style) {
+  width: min(520px, calc(100vw - 48px)) !important;
+  border-radius: 26px !important;
+  border: 1px solid rgba(255, 255, 255, .34);
+  background: var(--editor-glass) !important;
+  backdrop-filter: blur(4px) saturate(140%);
+  -webkit-backdrop-filter: blur(4px) saturate(140%);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.38),
+    inset 0 -1px 0 rgba(255,255,255,.10),
+    0 12px 36px rgba(18,39,68,.12), 0 2px 6px rgba(18,39,68,.04) !important;
+}
+[data-testid="floating-panel"]:has(#motion-editor-style)::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  padding: 1.5px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(145deg, rgba(255,255,255,.38), transparent 30%,
+    transparent 70%, rgba(255,255,255,.12));
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask-composite: exclude;
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  z-index: 2;
+}
+html[data-mantine-color-scheme="dark"] [data-testid="floating-panel"]:has(#motion-editor-style) {
+  border-color: rgba(225,239,255,.20);
+  box-shadow: inset 0 1px 0 rgba(230,242,255,.24), inset 0 -1px 0 rgba(230,242,255,.06),
+    0 14px 40px rgba(0,8,20,.22), 0 2px 6px rgba(0,8,20,.06) !important;
+}
+[data-testid="floating-panel"]:has(#motion-editor-style) .mantine-ScrollArea-root:has(#motion-editor-style) {
+  height: var(--editor-content-height, auto) !important;
+  max-height: min(var(--editor-content-height, 72dvh), calc(100dvh - 108px)) !important;
+}
+.editor-height-grip {
+  position: absolute;
+  bottom: 0;
+  left: 18px;
+  right: 18px;
+  height: 12px;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  cursor: ns-resize;
+  touch-action: none;
+  z-index: 12;
+}
+.editor-height-grip::after {
+  content: "";
+  width: 26px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--editor-muted);
+  opacity: .28;
+  transition: opacity 140ms;
+}
+.editor-height-grip:hover::after,
+.editor-height-grip:active::after {
+  opacity: .7;
+}
+[data-testid="floating-panel"]:has(#motion-editor-style) .mantine-ScrollArea-content > div:has(#motion-editor-style) {
+  width: 100% !important;
+  box-sizing: border-box;
+  padding: 0 16px 26px;
+}
+[data-testid="floating-panel"]:has(#motion-editor-style) .mantine-ScrollArea-viewport > div:has(#motion-editor-style) {
+  display: block !important;
+  width: 100% !important;
+}
+body:has(#motion-editor-style) .mantine-Paper-root:has(#motion-editor-style):not([data-with-border]) {
+  background: transparent;
+}
+[data-testid="floating-panel-handle"] {
+  height: 46px !important;
+  font-size: 13px;
+  padding: 0 20px !important;
+  letter-spacing: .02em;
+  cursor: grab !important;
+}
+[data-testid="floating-panel-handle"]:active {
+  cursor: grabbing !important;
+}
+body:has(#motion-editor-style) .mantine-Divider-root { border-color: var(--editor-separator); }
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border] {
+  border: 0;
+  border-top: 1px solid var(--editor-separator);
+  border-radius: 0;
+  margin: 20px 10px 6px;
+  padding-top: 0;
+  background: transparent;
+  box-shadow: none;
+}
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border] > .mantine-Paper-root {
+  background: transparent;
+  position: relative;
+  top: auto;
+  left: auto;
+  transform: none;
+  padding: 14px 8px 10px;
+  font-size: 13px;
+  font-weight: 650;
+  letter-spacing: .02em;
+  color: var(--editor-ink);
+}
+/* Matched leg controls share rows; the head keeps the full panel width. */
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has([id^="editor-joints-"]) {
+  border: 1px solid var(--editor-control-border);
+  border-radius: 16px;
+  background: var(--editor-tab-track);
+  padding: 0 4px 5px;
+  margin: 16px 10px 4px;
+  box-sizing: border-box;
+}
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has(#editor-joints-left),
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has(#editor-joints-right) {
+  display: inline-block;
+  width: calc(50% - 20px);
+  vertical-align: top;
+}
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has([id^="editor-joints-"]) > .mantine-Paper-root {
+  margin: 0 6px 8px;
+  padding: 14px 2px 11px;
+  border-bottom: 1px solid var(--editor-separator);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has([id^="editor-joints-"]) > .mantine-Paper-root svg {
+  margin: 0;
+  top: auto;
+}
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has([id^="editor-joints-"]) > .mantine-Paper-root::after {
+  content: "角度 / °";
+  margin-left: auto;
+  color: var(--editor-muted);
+  font-size: 10px;
+  font-weight: 400;
+}
+body:has(#motion-editor-style) div:has(> [id^="editor-joints-"]) { display: none; }
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has(#editor-joints-left) label,
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has(#editor-joints-right) label {
+  font-size: 11px;
+}
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has(#editor-joints-left) .mantine-Flex-root > div:first-child:has(label),
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has(#editor-joints-right) .mantine-Flex-root > div:first-child:has(label) {
+  width: 76px !important;
+}
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has(#editor-joints-left) .mantine-NumberInput-root,
+body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has(#editor-joints-right) .mantine-NumberInput-root {
+  width: 54px !important;
+  font-variant-numeric: tabular-nums;
+}
+body:has(#motion-editor-style) .mantine-Button-root {
+  min-height: 33px;
+  border-radius: 10px;
+  border: 1px solid var(--editor-control-border);
+  background: var(--editor-control);
+  color: var(--editor-ink);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.22);
+  font-size: 12px;
+  font-weight: 500;
+  transition: background 140ms, box-shadow 140ms;
+}
+body:has(#motion-editor-style) .mantine-Button-root:hover:not(:disabled) {
+  background: var(--editor-control-hover);
+  box-shadow: 0 3px 10px rgba(44,74,112,.08);
+}
+body:has(#motion-editor-style) div:has(> #editor-transport-marker) + div .mantine-Button-root {
+  color: white;
+  background: var(--editor-blue);
+  border-color: transparent;
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.3), 0 3px 10px rgba(50,120,239,.18);
+}
+body:has(#motion-editor-style) div:has(> #editor-transport-marker) { display: none; }
+body:has(#motion-editor-style) div:has(> #editor-transport-marker) + div,
+body:has(#motion-editor-style) div:has(> #editor-transport-marker) + div + div {
+  display: inline-block;
+  width: calc(50% - 20px);
+  vertical-align: top;
+}
+body:has(#motion-editor-style) div:has(> #editor-frame-actions-marker) { display: none; }
+body:has(#motion-editor-style) div:has(> #editor-frame-actions-marker) + div,
+body:has(#motion-editor-style) div:has(> #editor-frame-actions-marker) + div + div,
+body:has(#motion-editor-style) div:has(> #editor-frame-actions-marker) + div + div + div {
+  display: inline-block;
+  width: calc(33.333% - 20px);
+  vertical-align: top;
+}
+body:has(#motion-editor-style) .mantine-Button-root:disabled {
+  opacity: .45;
+  background: var(--editor-control);
+  color: var(--editor-muted);
+}
+body:has(#motion-editor-style) .mantine-Input-input {
+  border: 1px solid var(--editor-control-border);
+  border-radius: 9px;
+  background: var(--editor-control);
+  color: var(--editor-ink);
+  font-size: 12px;
+  min-height: 30px;
+  box-shadow: inset 0 1px 2px rgba(60,82,112,.025);
+}
+body:has(#motion-editor-style) .mantine-Input-input:focus {
+  border-color: var(--editor-blue);
+  outline: 2px solid rgba(50,120,239,.12);
+}
+body:has(#motion-editor-style) label {
+  color: var(--editor-label);
+  letter-spacing: 0 !important;
+  font-size: 12px;
+}
+body:has(#motion-editor-style) .mantine-Slider-track { height: 4px; background: var(--editor-separator); }
+body:has(#motion-editor-style) .mantine-Slider-bar { background: var(--editor-blue); }
+body:has(#motion-editor-style) .mantine-Slider-thumb {
+  width: 12px !important;
+  height: 12px !important;
+  background: white !important;
+  border: 1px solid rgba(86,117,156,.2);
+  border-radius: 50%;
+  box-shadow: 0 2px 5px rgba(46,76,115,.18);
+}
+body:has(#motion-editor-style) .mantine-Slider-markLabel { display: none; }
+body:has(#motion-editor-style) .mantine-Tabs-list {
+  padding: 4px;
+  margin: 12px 14px 18px;
+  border: 1px solid var(--editor-control-border);
+  border-radius: 12px;
+  background: var(--editor-tab-track);
+  --tabs-list-border-width: 0px;
+  --tab-border-color: transparent;
+}
+/* Viser projects a 200vw stripe from each tab. Remove it in both themes. */
+body:has(#motion-editor-style) .mantine-Tabs-list::before,
+body:has(#motion-editor-style) .mantine-Tabs-tab::before,
+body:has(#motion-editor-style) .mantine-Tabs-tab::after {
+  content: none !important;
+  display: none !important;
+  border: 0 !important;
+}
+body:has(#motion-editor-style) .mantine-Tabs-tab {
+  flex: 1;
+  border: 0 !important;
+  border-radius: 9px;
+  padding: 9px 6px;
+  color: var(--editor-muted);
+  font-size: 12px;
+}
+body:has(#motion-editor-style) .mantine-Tabs-tab[data-active] {
+  background: var(--editor-tab-active);
+  color: var(--editor-ink);
+  box-shadow: 0 2px 6px rgba(51,78,114,.08);
+}
+body:has(#motion-editor-style) .mantine-Checkbox-input {
+  border-radius: 5px;
+  border-color: rgba(86,117,156,.22);
+}
+body:has(#motion-editor-style) .mantine-Checkbox-input:checked {
+  background: var(--editor-blue);
+  border-color: var(--editor-blue);
+}
+.editor-title { margin: 9px 10px 14px; display: flex; align-items: center; gap: 12px; }
+.editor-symbol { width: 34px; height: 34px; border-radius: 12px; background: rgba(50,120,239,.09); color: var(--editor-blue); display: grid; place-items: center; }
+.editor-title h1 { margin: 0; font-size: 19px; letter-spacing: -.5px; font-weight: 650; }
+.editor-title p { margin: 4px 0 0; font-size: 11px; color: var(--editor-muted); }
+.editor-status { margin: 0 10px 17px; font-size: 11px; color: var(--editor-muted); }
+.editor-status-line { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.editor-state { display: flex; align-items: center; gap: 6px; color: var(--editor-label); }
+.editor-dot { width: 6px; height: 6px; border-radius: 50%; background: #a4b0c1; }
+.editor-status[data-playing="true"] .editor-dot { background: var(--editor-blue); box-shadow: 0 0 0 3px rgba(50,120,239,.09); }
+.editor-notice { margin: 9px 0 0; line-height: 1.5; color: var(--editor-muted); }
+.editor-counter { font-variant-numeric: tabular-nums; }
+.editor-meta { display: flex; gap: 6px; margin: 6px 0 0; }
+.editor-scene-summary { margin: 10px; font-size: 11px; line-height: 1.7; color: var(--editor-muted); overflow-wrap: anywhere; }
+body:has(#motion-editor-style) .mantine-Text-root { line-height: 1.5; }
+body:has(#motion-editor-style) .mantine-Button-root:focus-visible,
+body:has(#motion-editor-style) .mantine-Tabs-tab:focus-visible { outline: 2px solid var(--editor-blue); outline-offset: 2px; }
+@media (max-width: 1100px) {
+  [data-testid="floating-panel"]:has(#motion-editor-style) { width: 360px !important; }
+  body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has(#editor-joints-left),
+  body:has(#motion-editor-style) .mantine-Paper-root[data-with-border]:has(#editor-joints-right) {
+    display: block;
+    width: auto;
+  }
+}
+@media (max-width: 575px) {
+  body:has(#motion-editor-style) .mantine-Paper-root:has(#motion-editor-style):not([data-with-border]) {
+    background: var(--editor-glass);
+    backdrop-filter: blur(4px) saturate(130%);
+    -webkit-backdrop-filter: blur(4px) saturate(130%);
+    border-radius: 24px 24px 0 0;
+  }
+  .editor-title { margin-top: 4px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  body:has(#motion-editor-style) * { transition: none !important; }
+}

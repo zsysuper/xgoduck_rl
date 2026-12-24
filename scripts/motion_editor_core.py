@@ -49,6 +49,24 @@ class Motion:
     def duration(self) -> float:
         return self.frames[-1].time
 
+    @property
+    def cycle_duration(self) -> float:
+        if self.duration == 0 or np.allclose(self.frames[0].angles, self.frames[-1].angles,
+                                             rtol=0, atol=1e-8):
+            return self.duration
+        return self.duration + 0.5
+
+    def sample_cycle(self, time_s: float) -> np.ndarray:
+        duration = self.cycle_duration
+        if duration == 0:
+            return self.sample(0)
+        t = time_s % duration
+        if t <= self.duration:
+            return self.sample(t)
+        u = (t - self.duration) / (duration - self.duration)
+        s = 10 * u**3 - 15 * u**4 + 6 * u**5
+        return (1 - s) * self.frames[-1].angles + s * self.frames[0].angles
+
     def sample(self, time_s: float) -> np.ndarray:
         if time_s <= 0 or len(self.frames) == 1:
             return self.frames[0].angles.copy()
@@ -123,12 +141,13 @@ class Motion:
 class MotionEditor:
     """All methods are called under the UI's shared lock. No worker mutates physics."""
 
-    def __init__(self, xml: Path = DEFAULT_XML):
-        self.model = mujoco.MjModel.from_xml_path(str(xml.resolve(strict=True)))
+    def __init__(self, xml: Path = DEFAULT_XML, *, model: mujoco.MjModel | None = None):
+        self.xml = xml.resolve(strict=True)
+        self.model = model if model is not None else mujoco.MjModel.from_xml_path(str(self.xml))
         self.data = mujoco.MjData(self.model)
         self.stand = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_KEY, "STAND")
         if self.stand < 0 or self.model.nu != 14:
-            raise ValueError("请选择带 STAND 关键帧和14个执行器的 XgoDuck 场景。")
+            raise ValueError("请选择带 STAND 关键帧和14个执行器的 HuskyDuck 场景。")
         if np.any(self.model.actuator_trntype != mujoco.mjtTrn.mjTRN_JOINT):
             raise ValueError("编辑器需要通过关节驱动的位置执行器。")
         self.joint_ids = self.model.actuator_trnid[:, 0].copy()
@@ -150,13 +169,21 @@ class MotionEditor:
         self.selected = 0
         self.cursor = 0.0
         self.playing = False
-        self.physics = False
-        self.loop = False
+        self.physics = True
+        self.loop = True
         self.dirty = True
-        self.notice = "示例已加载。输入角度后直接编辑所选帧。"
+        self.notice = "转头示例已加载。"
         self.target = self.home.copy()
         self._remainder = 0.0
+        self._settling = 0.0
         self.seek(0.0)
+
+    @property
+    def duration(self) -> float:
+        return self.motion.cycle_duration if self.loop else self.motion.duration
+
+    def sample_target(self, t: float) -> np.ndarray:
+        return self.motion.sample_cycle(t) if self.loop else self.motion.sample(t)
 
     def ensure_editable(self):
         if self.playing:
@@ -175,8 +202,9 @@ class MotionEditor:
         t = finite_number(t, "进度")
         self.playing = False
         self._remainder = 0.0
-        self.cursor = float(np.clip(t, 0, self.motion.duration))
-        self.pose(self.motion.sample(self.cursor))
+        self._settling = 0.0
+        self.cursor = float(np.clip(t, 0, self.duration))
+        self.pose(self.sample_target(self.cursor))
 
     def select(self, index: int):
         self.ensure_editable()
@@ -261,12 +289,16 @@ class MotionEditor:
         self.physics = value
         self.seek(self.cursor)
 
+    def set_loop(self, value: bool):
+        self.loop = value
+        self.cursor = min(self.cursor, self.duration)
+        self._settling = 0.0
+
     def play(self):
         if self.motion.duration == 0:
             raise ValueError("至少需要两个关键帧才能播放。")
-        if self.cursor >= self.motion.duration - 1e-9:
+        if self.cursor >= self.duration - 1e-9:
             self.seek(0)
-        self._remainder = 0.0
         self.playing = True
 
     def pause(self):
@@ -275,17 +307,20 @@ class MotionEditor:
     def advance(self, elapsed: float):
         if not self.playing:
             return
-        self._remainder += min(max(elapsed, 0.0), 0.1)
+        self._remainder += min(max(elapsed, 0.0), 0.25)
         dt = self.model.opt.timestep
+        duration = self.duration
         while self._remainder >= dt and self.playing:
             self._remainder -= dt
+            at_end = not self.loop and self.cursor >= duration - 1e-9
             if self.physics:
-                self.data.ctrl[:] = self.motion.sample(self.cursor)
+                self.data.ctrl[:] = self.sample_target(self.cursor)
                 self.target = self.data.ctrl.copy()
                 mujoco.mj_step(self.model, self.data)
-            self.cursor = min(self.cursor + dt, self.motion.duration)
+            self.cursor = ((self.cursor + dt) % duration if self.loop
+                           else min(self.cursor + dt, duration))
             if not self.physics:
-                self.pose(self.motion.sample(self.cursor))
+                self.pose(self.sample_target(self.cursor))
             if not np.isfinite(self.data.qpos).all() or not np.isfinite(self.data.qvel).all():
                 self.playing = False
                 self.seek(0)
@@ -298,11 +333,10 @@ class MotionEditor:
                     self.playing = False
                     self.notice = "检测到失稳，回放已暂停。可切换姿态预览检查动作，或延长帧间时间。"
                     break
-            if self.cursor >= self.motion.duration - 1e-9:
-                if self.loop:
-                    self.cursor = 0
-                    self.pose(self.motion.frames[0].angles)
-                else:
+            if not self.loop and self.cursor >= duration - 1e-9:
+                self._settling += dt if at_end else 0.0
+                settled = self._settling >= 0.35 and np.max(np.abs(self.data.qvel)) < 0.03
+                if not self.physics or settled or self._settling >= 1.5:
                     self.playing = False
                     self.data.ctrl[:] = self.motion.frames[-1].angles
                     self.target = self.data.ctrl.copy()
