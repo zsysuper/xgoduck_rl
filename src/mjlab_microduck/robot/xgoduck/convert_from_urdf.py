@@ -21,6 +21,8 @@ from pathlib import Path
 import mujoco
 import numpy as np
 
+from appearance import apply_appearance, generate_assets
+
 HERE = Path(__file__).resolve().parent
 DEFAULT_URDF = HERE / "urdf" / "XGODUCK.urdf"
 
@@ -695,6 +697,7 @@ def main() -> None:
     out = args.out
     out.mkdir(parents=True, exist_ok=True)
     copy_meshes(args.meshes, out / "assets")
+    generate_assets(out)
     urdf_out = out / "urdf"
     urdf_out.mkdir(parents=True, exist_ok=True)
     urdf_text = args.urdf.read_text().replace("package://xgoduck_v2/", "package://XGODUCK/")
@@ -708,6 +711,8 @@ def main() -> None:
 
     walk = build_robot_xml(raw_root, inertials, sites, z0, allcollisions=False)
     allc = build_robot_xml(raw_root, inertials, sites, z0, allcollisions=True)
+    walk = apply_appearance(walk, out)
+    allc = apply_appearance(allc, out)
     (out / "robot_walk.xml").write_text(walk)
     (out / "robot_allcollisions.xml").write_text(allc)
 

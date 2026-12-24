@@ -1,0 +1,48 @@
+<mujocoinclude>
+  <asset>
+    <material name="duck_shell" rgba="0.94 0.95 0.96 1" specular="0.35" shininess="0.45" />
+    <material name="duck_face" rgba="0.16 0.17 0.18 1" specular="0.18" shininess="0.25" />
+    <material name="duck_servo" rgba="0.035 0.04 0.048 1" specular="0.22" shininess="0.35" />
+    <material name="duck_metal" rgba="0.55 0.58 0.61 1" specular="0.65" shininess="0.65" />
+    <material name="duck_orange" rgba="1 0.20 0.012 1" specular="0.35" shininess="0.45" />
+    <material name="duck_yellow" rgba="1 0.80 0.015 1" specular="0.35" shininess="0.45" />
+    <material name="duck_lens" rgba="0.008 0.015 0.025 1" specular="0.85" shininess="0.85" />
+    <material name="duck_sole" rgba="0.025 0.028 0.032 1" specular="0.05" shininess="0.1" />
+    <mesh name="duck_head_pitch_metal" file="appearance/duck_head_pitch_metal.obj" />
+    <mesh name="duck_head_roll_face" file="appearance/duck_head_roll_face.obj" />
+    <mesh name="duck_head_roll_lens" file="appearance/duck_head_roll_lens.obj" />
+    <mesh name="duck_head_roll_metal" file="appearance/duck_head_roll_metal.obj" />
+    <mesh name="duck_head_roll_orange" file="appearance/duck_head_roll_orange.obj" />
+    <mesh name="duck_head_roll_servo" file="appearance/duck_head_roll_servo.obj" />
+    <mesh name="duck_head_roll_shell" file="appearance/duck_head_roll_shell.obj" />
+    <mesh name="duck_head_roll_yellow" file="appearance/duck_head_roll_yellow.obj" />
+    <mesh name="duck_head_yaw_servo" file="appearance/duck_head_yaw_servo.obj" />
+    <mesh name="duck_left_ankle_orange" file="appearance/duck_left_ankle_orange.obj" />
+    <mesh name="duck_left_ankle_sole" file="appearance/duck_left_ankle_sole.obj" />
+    <mesh name="duck_left_ankle_yellow" file="appearance/duck_left_ankle_yellow.obj" />
+    <mesh name="duck_left_hip_pitch_metal" file="appearance/duck_left_hip_pitch_metal.obj" />
+    <mesh name="duck_left_hip_pitch_servo" file="appearance/duck_left_hip_pitch_servo.obj" />
+    <mesh name="duck_left_hip_pitch_shell" file="appearance/duck_left_hip_pitch_shell.obj" />
+    <mesh name="duck_left_hip_roll_servo" file="appearance/duck_left_hip_roll_servo.obj" />
+    <mesh name="duck_left_hip_yaw_metal" file="appearance/duck_left_hip_yaw_metal.obj" />
+    <mesh name="duck_left_hip_yaw_servo" file="appearance/duck_left_hip_yaw_servo.obj" />
+    <mesh name="duck_left_knee_metal" file="appearance/duck_left_knee_metal.obj" />
+    <mesh name="duck_left_knee_servo" file="appearance/duck_left_knee_servo.obj" />
+    <mesh name="duck_neck_pitch_metal" file="appearance/duck_neck_pitch_metal.obj" />
+    <mesh name="duck_neck_pitch_servo" file="appearance/duck_neck_pitch_servo.obj" />
+    <mesh name="duck_right_ankle_orange" file="appearance/duck_right_ankle_orange.obj" />
+    <mesh name="duck_right_ankle_sole" file="appearance/duck_right_ankle_sole.obj" />
+    <mesh name="duck_right_ankle_yellow" file="appearance/duck_right_ankle_yellow.obj" />
+    <mesh name="duck_right_hip_pitch_metal" file="appearance/duck_right_hip_pitch_metal.obj" />
+    <mesh name="duck_right_hip_pitch_servo" file="appearance/duck_right_hip_pitch_servo.obj" />
+    <mesh name="duck_right_hip_pitch_shell" file="appearance/duck_right_hip_pitch_shell.obj" />
+    <mesh name="duck_right_hip_roll_servo" file="appearance/duck_right_hip_roll_servo.obj" />
+    <mesh name="duck_right_hip_yaw_metal" file="appearance/duck_right_hip_yaw_metal.obj" />
+    <mesh name="duck_right_hip_yaw_servo" file="appearance/duck_right_hip_yaw_servo.obj" />
+    <mesh name="duck_right_knee_metal" file="appearance/duck_right_knee_metal.obj" />
+    <mesh name="duck_right_knee_servo" file="appearance/duck_right_knee_servo.obj" />
+    <mesh name="duck_trunk_base_metal" file="appearance/duck_trunk_base_metal.obj" />
+    <mesh name="duck_trunk_base_servo" file="appearance/duck_trunk_base_servo.obj" />
+    <mesh name="duck_trunk_base_shell" file="appearance/duck_trunk_base_shell.obj" />
+  </asset>
+</mujocoinclude>
