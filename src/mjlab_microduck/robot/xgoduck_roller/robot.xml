@@ -1,5 +1,6 @@
 <?xml version='1.0' encoding='utf-8'?>
 <mujoco model="xgoduck_roller">
+  <include file="appearance.xml"/>
   <compiler angle="radian" meshdir="assets" autolimits="true" />
   <option timestep="0.002" />
   <default>
@@ -81,28 +82,35 @@
                 <body name="left_front_tire" pos="0.032 -0.0395 -0.008" quat="0.707105 0 0 -0.707108">
                   <inertial pos="-1.3877787807814457e-17 0 -0.006999999999999999" mass="0.02" fullinertia="1.3283312019758417e-06 1.3283312019758421e-06 2.448051282068332e-06 2.6469779601696904e-22 -2.0760431660942835e-37 2.82118644197349e-37" />
                   <joint name="passive_LF_wheel" type="hinge" axis="0 0 1" limited="false" class="passive_joint" />
-                  <geom name="left_front_tire_visual" type="mesh" mesh="left_front_tire" rgba="0.8 0.8 0.8 1" class="visual" />
+                  <geom name="left_front_tire_visual" type="mesh" mesh="left_front_tire" class="visual" material="duck_tire" />
                   <geom name="left_front_tire_collision" type="mesh" mesh="left_front_tire" condim="3" friction="1 0.005 0.0001" contype="1" conaffinity="0" priority="1" class="collision" solref="0.012 1" />
                 </body>
                 <body name="left_rear_tire" pos="0.032 0.0255 -0.008" quat="0.707105 0 0 -0.707108">
                   <inertial pos="0 1.3877787807814457e-17 -0.007000000000000006" mass="0.02" fullinertia="1.3283312019758409e-06 1.3283312019758417e-06 2.448051282068332e-06 2.64697796016969e-22 -1.9525220477862317e-38 -9.4039548065783e-38" />
                   <joint name="passive_LR_wheel" type="hinge" axis="0 0 1" limited="false" class="passive_joint" />
-                  <geom name="left_rear_tire_visual" type="mesh" mesh="left_rear_tire" rgba="0.8 0.8 0.8 1" class="visual" />
+                  <geom name="left_rear_tire_visual" type="mesh" mesh="left_rear_tire" class="visual" material="duck_tire" />
                   <geom name="left_rear_tire_collision" type="mesh" mesh="left_rear_tire" condim="3" friction="1 0.005 0.0001" contype="1" conaffinity="0" priority="1" class="collision" solref="0.012 1" />
                 </body>
-                <geom name="left_ankle_visual" type="mesh" mesh="left_ankle" rgba="0.8 0.8 0.8 1" class="visual" />
+                <geom type="mesh" mesh="duck_left_ankle_blade" class="visual" material="duck_metal" name="left_ankle_blade_visual" />
+                <geom type="mesh" mesh="duck_left_ankle_orange" class="visual" material="duck_orange" name="left_ankle_visual_duck_left_ankle_orange" />
+                <geom type="mesh" mesh="duck_left_ankle_sole" class="visual" material="duck_sole" name="left_ankle_visual_duck_left_ankle_sole" />
+                <geom type="mesh" mesh="duck_left_ankle_yellow" class="visual" material="duck_yellow" name="left_ankle_visual_duck_left_ankle_yellow" />
                 <site name="left_foot" pos="0.0458698242111254 -0.0077330635806913 -0.01485768562492597" quat="0.5000051096553205 0.4999985708860376 -0.4999981219923186 -0.4999981974313958" group="3" />
               </body>
-              <geom name="left_knee_visual" type="mesh" mesh="left_knee" rgba="0.8 0.8 0.8 1" class="visual" />
+              <geom type="mesh" mesh="duck_left_knee_metal" class="visual" material="duck_metal" name="left_knee_visual_duck_left_knee_metal" />
+              <geom type="mesh" mesh="duck_left_knee_servo" class="visual" material="duck_servo" name="left_knee_visual_duck_left_knee_servo" />
               <geom name="left_knee_collision" type="mesh" mesh="left_knee" contype="1" conaffinity="0" condim="1" class="collision" />
             </body>
-            <geom name="left_hip_pitch_visual" type="mesh" mesh="left_hip_pitch" rgba="0.8 0.8 0.8 1" class="visual" />
+            <geom type="mesh" mesh="duck_left_hip_pitch_metal" class="visual" material="duck_metal" name="left_hip_pitch_visual_duck_left_hip_pitch_metal" />
+            <geom type="mesh" mesh="duck_left_hip_pitch_servo" class="visual" material="duck_servo" name="left_hip_pitch_visual_duck_left_hip_pitch_servo" />
+            <geom type="mesh" mesh="duck_left_hip_pitch_shell" class="visual" material="duck_shell" name="left_hip_pitch_visual_duck_left_hip_pitch_shell" />
             <geom name="left_hip_pitch_collision" type="mesh" mesh="left_hip_pitch" contype="1" conaffinity="0" condim="1" class="collision" />
           </body>
-          <geom name="left_hip_roll_visual" type="mesh" mesh="left_hip_roll" rgba="0.8 0.8 0.8 1" class="visual" />
+          <geom type="mesh" mesh="duck_left_hip_roll_servo" class="visual" material="duck_servo" name="left_hip_roll_visual_duck_left_hip_roll_servo" />
           <geom name="left_hip_roll_collision" type="mesh" mesh="left_hip_roll" contype="1" conaffinity="0" condim="1" class="collision" />
         </body>
-        <geom name="left_hip_yaw_visual" type="mesh" mesh="left_hip_yaw" rgba="0.8 0.8 0.8 1" class="visual" />
+        <geom type="mesh" mesh="duck_left_hip_yaw_metal" class="visual" material="duck_metal" name="left_hip_yaw_visual_duck_left_hip_yaw_metal" />
+        <geom type="mesh" mesh="duck_left_hip_yaw_servo" class="visual" material="duck_servo" name="left_hip_yaw_visual_duck_left_hip_yaw_servo" />
         <geom name="left_hip_yaw_collision" type="mesh" mesh="left_hip_yaw" contype="1" conaffinity="0" condim="1" class="collision" />
       </body>
       <body name="neck" pos="0.041 0.0145 0.0095" quat="0.499998 0.5 -0.5 0.500002">
@@ -117,20 +125,29 @@
             <body name="jaw_soft" pos="0 -0.0179 0.0145" quat="0.707105 0.707108 0 0">
               <inertial pos="-0.001452338296891839 0.0036311262655322057 -0.022230604024891278" mass="0.16897934171250231" fullinertia="0.00023736336046603838 0.00030210134024736545 0.00014173952098398249 6.0247336269427658e-7 -0.0000087010060847137057 0.000022192673526918613" />
               <joint axis="0 0 1" name="head_roll" type="hinge" range="-0.43633231299859127 0.4363323129985735" class="chosen_actuator" />
-              <geom name="head_roll_visual" type="mesh" mesh="head_roll" rgba="0.8 0.8 0.8 1" class="visual" />
+              <geom type="mesh" mesh="duck_head_roll_face" class="visual" material="duck_face" name="head_roll_visual_duck_head_roll_face" />
+              <geom type="mesh" mesh="duck_head_roll_lens" class="visual" material="duck_lens" name="head_roll_visual_duck_head_roll_lens" />
+              <geom type="mesh" mesh="duck_head_roll_metal" class="visual" material="duck_metal" name="head_roll_visual_duck_head_roll_metal" />
+              <geom type="mesh" mesh="duck_head_roll_orange" class="visual" material="duck_orange" name="head_roll_visual_duck_head_roll_orange" />
+              <geom type="mesh" mesh="duck_head_roll_servo" class="visual" material="duck_servo" name="head_roll_visual_duck_head_roll_servo" />
+              <geom type="mesh" mesh="duck_head_roll_shell" class="visual" material="duck_shell" name="head_roll_visual_duck_head_roll_shell" />
+              <geom type="mesh" mesh="duck_head_roll_yellow" class="visual" material="duck_yellow" name="head_roll_visual_duck_head_roll_yellow" />
+              <geom name="duck_camera_glass" type="cylinder" class="visual" size="0.0062 0.001" pos="0.00037724792 0.015116275 -0.078" material="duck_lens"/>
+              <geom name="duck_tof_glass" type="ellipsoid" class="visual" size="0.0045 0.0022 0.001" pos="-0.019622752 0.015116128 -0.072" material="duck_lens"/>
               <geom name="head_collision" type="mesh" mesh="head_roll" contype="3" conaffinity="2" condim="1" class="collision" />
               <site group="3" name="head_camera" pos="0.00037724792 0.015116275 -0.076575988" />
               <site group="3" name="tof" pos="-0.019622752 0.015116128 -0.076575988" />
               <site group="3" name="head_imu" pos="-0.0012631 0.0023517 -0.02251" />
               <site group="3" name="mouth_tip" pos="0.0 -0.01234994 -0.07399628" quat="0.5 -0.5 0.5 0.5" />
             </body>
-            <geom name="head_yaw_visual" type="mesh" mesh="head_yaw" rgba="0.8 0.8 0.8 1" class="visual" />
+            <geom type="mesh" mesh="duck_head_yaw_servo" class="visual" material="duck_servo" name="head_yaw_visual_duck_head_yaw_servo" />
             <geom name="head_yaw_collision" type="mesh" mesh="head_yaw" contype="1" conaffinity="0" condim="1" class="collision" />
           </body>
-          <geom name="head_pitch_visual" type="mesh" mesh="head_pitch" rgba="0.8 0.8 0.8 1" class="visual" />
+          <geom type="mesh" mesh="duck_head_pitch_metal" class="visual" material="duck_metal" name="head_pitch_visual_duck_head_pitch_metal" />
           <geom name="head_pitch_collision" type="mesh" mesh="head_pitch" contype="1" conaffinity="0" condim="1" class="collision" />
         </body>
-        <geom name="neck_pitch_visual" type="mesh" mesh="neck_pitch" rgba="0.8 0.8 0.8 1" class="visual" />
+        <geom type="mesh" mesh="duck_neck_pitch_metal" class="visual" material="duck_metal" name="neck_pitch_visual_duck_neck_pitch_metal" />
+        <geom type="mesh" mesh="duck_neck_pitch_servo" class="visual" material="duck_servo" name="neck_pitch_visual_duck_neck_pitch_servo" />
         <geom name="neck_pitch_collision" type="mesh" mesh="neck_pitch" contype="1" conaffinity="0" condim="1" class="collision" />
       </body>
       <body name="bearing_roll" pos="0.02 -0.0175 -0.026" quat="-2.59734e-06 0.707105 -0.707108 2.59735e-06">
@@ -151,32 +168,41 @@
                 <body name="right_front_tire" pos="0.032 0.0395 -0.008" quat="0.707105 0 0 -0.707108">
                   <inertial pos="-6.938893903907228e-18 0 -0.006999999999999999" mass="0.02" fullinertia="1.328331201975841e-06 1.3283312019758415e-06 2.448051282068331e-06 -1.3234889800848466e-22 -1.0390708646359206e-22 -1.742451616065297e-23" />
                   <joint name="passive_RF_wheel" type="hinge" axis="0 0 -1" limited="false" class="passive_joint" />
-                  <geom name="right_front_tire_visual" type="mesh" mesh="right_front_tire" rgba="0.8 0.8 0.8 1" class="visual" />
+                  <geom name="right_front_tire_visual" type="mesh" mesh="right_front_tire" class="visual" material="duck_tire" />
                   <geom name="right_front_tire_collision" type="mesh" mesh="right_front_tire" condim="3" friction="1 0.005 0.0001" contype="1" conaffinity="0" priority="1" class="collision" solref="0.012 1" />
                 </body>
                 <body name="right_rear_tire" pos="0.032 -0.0255 -0.008" quat="0.707105 0 0 -0.707108">
                   <inertial pos="-6.938893903907228e-18 0 -0.006999999999999992" mass="0.02" fullinertia="1.3283312019758413e-06 1.3283312019758417e-06 2.448051282068331e-06 -1.8528845721187843e-22 -1.0731807114041655e-22 -4.3242503042020754e-23" />
                   <joint name="passive_RR_wheel" type="hinge" axis="0 0 -1" limited="false" class="passive_joint" />
-                  <geom name="right_rear_tire_visual" type="mesh" mesh="right_rear_tire" rgba="0.8 0.8 0.8 1" class="visual" />
+                  <geom name="right_rear_tire_visual" type="mesh" mesh="right_rear_tire" class="visual" material="duck_tire" />
                   <geom name="right_rear_tire_collision" type="mesh" mesh="right_rear_tire" condim="3" friction="1 0.005 0.0001" contype="1" conaffinity="0" priority="1" class="collision" solref="0.012 1" />
                 </body>
-                <geom name="right_ankle_visual" type="mesh" mesh="right_ankle" rgba="0.8 0.8 0.8 1" class="visual" />
+                <geom type="mesh" mesh="duck_right_ankle_blade" class="visual" material="duck_metal" name="right_ankle_blade_visual" />
+                <geom type="mesh" mesh="duck_right_ankle_orange" class="visual" material="duck_orange" name="right_ankle_visual_duck_right_ankle_orange" />
+                <geom type="mesh" mesh="duck_right_ankle_sole" class="visual" material="duck_sole" name="right_ankle_visual_duck_right_ankle_sole" />
+                <geom type="mesh" mesh="duck_right_ankle_yellow" class="visual" material="duck_yellow" name="right_ankle_visual_duck_right_ankle_yellow" />
                 <site name="right_foot" pos="0.04586982598294786 0.007732945891275998 -0.014857685903290025" quat="0.500004504166269 -0.49999821415170925 -0.4999943575508921 0.5000029240672658" group="3" />
               </body>
-              <geom name="right_knee_visual" type="mesh" mesh="right_knee" rgba="0.8 0.8 0.8 1" class="visual" />
+              <geom type="mesh" mesh="duck_right_knee_metal" class="visual" material="duck_metal" name="right_knee_visual_duck_right_knee_metal" />
+              <geom type="mesh" mesh="duck_right_knee_servo" class="visual" material="duck_servo" name="right_knee_visual_duck_right_knee_servo" />
               <geom name="right_knee_collision" type="mesh" mesh="right_knee" contype="1" conaffinity="0" condim="1" class="collision" />
             </body>
-            <geom name="right_hip_pitch_visual" type="mesh" mesh="right_hip_pitch" rgba="0.8 0.8 0.8 1" class="visual" />
+            <geom type="mesh" mesh="duck_right_hip_pitch_metal" class="visual" material="duck_metal" name="right_hip_pitch_visual_duck_right_hip_pitch_metal" />
+            <geom type="mesh" mesh="duck_right_hip_pitch_servo" class="visual" material="duck_servo" name="right_hip_pitch_visual_duck_right_hip_pitch_servo" />
+            <geom type="mesh" mesh="duck_right_hip_pitch_shell" class="visual" material="duck_shell" name="right_hip_pitch_visual_duck_right_hip_pitch_shell" />
             <geom name="right_hip_pitch_collision" type="mesh" mesh="right_hip_pitch" contype="1" conaffinity="0" condim="1" class="collision" />
           </body>
-          <geom name="right_hip_roll_visual" type="mesh" mesh="right_hip_roll" rgba="0.8 0.8 0.8 1" class="visual" />
+          <geom type="mesh" mesh="duck_right_hip_roll_servo" class="visual" material="duck_servo" name="right_hip_roll_visual_duck_right_hip_roll_servo" />
           <geom name="right_hip_roll_collision" type="mesh" mesh="right_hip_roll" contype="1" conaffinity="0" condim="1" class="collision" />
         </body>
-        <geom name="right_hip_yaw_visual" type="mesh" mesh="right_hip_yaw" rgba="0.8 0.8 0.8 1" class="visual" />
+        <geom type="mesh" mesh="duck_right_hip_yaw_metal" class="visual" material="duck_metal" name="right_hip_yaw_visual_duck_right_hip_yaw_metal" />
+        <geom type="mesh" mesh="duck_right_hip_yaw_servo" class="visual" material="duck_servo" name="right_hip_yaw_visual_duck_right_hip_yaw_servo" />
         <geom name="right_hip_yaw_collision" type="mesh" mesh="right_hip_yaw" contype="1" conaffinity="0" condim="1" class="collision" />
       </body>
       <freejoint name="trunk_base_freejoint" />
-      <geom name="trunk_base_visual" type="mesh" mesh="trunk_base" rgba="0.8 0.8 0.8 1" class="visual" />
+      <geom type="mesh" mesh="duck_trunk_base_metal" class="visual" material="duck_metal" name="trunk_base_visual_duck_trunk_base_metal" />
+      <geom type="mesh" mesh="duck_trunk_base_servo" class="visual" material="duck_servo" name="trunk_base_visual_duck_trunk_base_servo" />
+      <geom type="mesh" mesh="duck_trunk_base_shell" class="visual" material="duck_shell" name="trunk_base_visual_duck_trunk_base_shell" />
       <geom name="trunk_collision" type="mesh" mesh="trunk_base" contype="3" conaffinity="2" condim="1" class="collision" />
       <site group="3" name="imu" pos="-0.013982 -1.3e-05 -0.023873" />
     </body>
