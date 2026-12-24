@@ -138,16 +138,66 @@ class Motion:
         return cls(names, frames, method)
 
 
+def home_key_id(model: mujoco.MjModel) -> int:
+    """Return the preferred initial keyframe, or -1 when the XML has none."""
+    for name in ("STAND", "home", "INIT"):
+        key_id = mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_KEY, name)
+        if key_id >= 0:
+            return int(key_id)
+    for key_id in range(model.nkey):
+        if model.key(key_id).name.strip().lower() in {"stand", "home", "init"}:
+            return key_id
+    return -1
+
+
+PLAYBACK_POSITION_KP = 5.0
+PLAYBACK_POSITION_KV = 0.1
+
+
+def configure_playback_servos(model: mujoco.MjModel) -> None:
+    """Strengthen only the editor's runtime servo loop; source XML stays unchanged."""
+    for actuator_id in range(model.nu):
+        if (model.actuator_gaintype[actuator_id] != mujoco.mjtGain.mjGAIN_FIXED
+                or model.actuator_biastype[actuator_id] != mujoco.mjtBias.mjBIAS_AFFINE):
+            continue
+        model.actuator_gainprm[actuator_id, 0] = PLAYBACK_POSITION_KP
+        model.actuator_biasprm[actuator_id, 1] = -PLAYBACK_POSITION_KP
+        model.actuator_biasprm[actuator_id, 2] = -PLAYBACK_POSITION_KV
+
+
+def reference_home(xml: Path, model: mujoco.MjModel) -> np.ndarray | None:
+    """Borrow actuator targets from a sibling scene when this model has no keyframe."""
+    actuator_names = tuple(model.actuator(i).name for i in range(model.nu))
+    candidates = [xml.parent / "scene_walk.xml", xml.parent / "scene.xml", *sorted(xml.parent.glob("scene*.xml"))]
+    seen: set[Path] = set()
+    for candidate in candidates:
+        candidate = candidate.resolve() if candidate.exists() else candidate
+        if candidate == xml.resolve() or candidate in seen or not candidate.is_file():
+            continue
+        seen.add(candidate)
+        try:
+            reference = mujoco.MjModel.from_xml_path(str(candidate))
+        except (ValueError, OSError):
+            continue
+        key_id = home_key_id(reference)
+        if key_id < 0 or reference.nu != model.nu:
+            continue
+        reference_names = tuple(reference.actuator(i).name for i in range(reference.nu))
+        if set(reference_names) != set(actuator_names):
+            continue
+        mapping = [reference_names.index(name) for name in actuator_names]
+        return reference.key_ctrl[key_id, mapping].copy()
+    return None
+
+
 class MotionEditor:
     """All methods are called under the UI's shared lock. No worker mutates physics."""
 
     def __init__(self, xml: Path = DEFAULT_XML, *, model: mujoco.MjModel | None = None):
         self.xml = xml.resolve(strict=True)
         self.model = model if model is not None else mujoco.MjModel.from_xml_path(str(self.xml))
-        self.data = mujoco.MjData(self.model)
-        self.stand = mujoco.mj_name2id(self.model, mujoco.mjtObj.mjOBJ_KEY, "STAND")
-        if self.stand < 0 or self.model.nu != 14:
-            raise ValueError("请选择带 STAND 关键帧和14个执行器的 HuskyDuck 场景。")
+        if self.model.nu != 14:
+            raise ValueError("请选择带14个位置执行器的鸭子场景。")
         if np.any(self.model.actuator_trntype != mujoco.mjtTrn.mjTRN_JOINT):
             raise ValueError("编辑器需要通过关节驱动的位置执行器。")
         self.joint_ids = self.model.actuator_trnid[:, 0].copy()
@@ -156,14 +206,27 @@ class MotionEditor:
         self.names = tuple(self.model.joint(int(j)).name for j in self.joint_ids)
         if len(set(self.names)) != 14:
             raise ValueError("执行器必须对应14个不同的关节。")
+        self.data = mujoco.MjData(self.model)
+        self.stand = home_key_id(self.model)
         self.qpos_ids = self.model.jnt_qposadr[self.joint_ids].copy()
         self.limits = self.model.jnt_range[self.joint_ids].copy()
-        self.home = self.model.key_ctrl[self.stand].copy()
+        configure_playback_servos(self.model)
+        if self.stand >= 0:
+            self.home = self.model.key_ctrl[self.stand].copy()
+        else:
+            self.home = reference_home(self.xml, self.model)
+            if self.home is None:
+                mujoco.mj_resetData(self.model, self.data)
+                mujoco.mj_forward(self.model, self.data)
+                self.home = self.data.qpos[self.qpos_ids].copy()
+        self.home = np.clip(self.home, self.limits[:, 0], self.limits[:, 1])
+        head_yaw = self.names.index("head_yaw") if "head_yaw" in self.names else None
         frames = []
         for i, (label, angle) in enumerate(zip(
                 ("站立", "正向转头", "回正", "反向转头", "结束"), (0, 20, 0, -20, 0))):
             angles = self.home.copy()
-            angles[self.names.index("head_yaw")] = math.radians(angle)
+            if head_yaw is not None:
+                angles[head_yaw] = math.radians(angle)
             frames.append(Keyframe(label, i * 0.5, angles))
         self.motion = Motion(self.names, frames)
         self.selected = 0
@@ -190,8 +253,11 @@ class MotionEditor:
             raise ValueError("请先暂停，再编辑动作。")
 
     def pose(self, angles: np.ndarray):
-        """Kinematic preview only: reset base to STAND and display chosen target."""
-        mujoco.mj_resetDataKeyframe(self.model, self.data, self.stand)
+        """Kinematic preview only: reset to the initial pose and show the target."""
+        if self.stand >= 0:
+            mujoco.mj_resetDataKeyframe(self.model, self.data, self.stand)
+        else:
+            mujoco.mj_resetData(self.model, self.data)
         self.data.qpos[self.qpos_ids] = angles
         self.data.qvel[:] = 0
         self.data.ctrl[:] = angles

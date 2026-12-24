@@ -15,7 +15,14 @@ import numpy as np
 import viser
 
 from motion_editor_client import create_server
-from motion_editor_core import DEFAULT_XML, MotionEditor, action_path, read_motion, save_motion
+from motion_editor_core import (
+    DEFAULT_XML,
+    MotionEditor,
+    action_path,
+    home_key_id,
+    read_motion,
+    save_motion,
+)
 
 
 INTERPOLATIONS = {"五次平滑": "quintic", "三次平滑": "cubic", "线性": "linear"}
@@ -67,9 +74,10 @@ class BrowserEditor:
             # Visual geoms (group 2) stay visible; collision geoms (group 3) stay hidden.
             self.grid = self.server.scene.add_grid(
                 "/fixed_bodies/world/floor", infinite_grid=True, cell_size=0.10, section_size=0.50,
+                cell_thickness=0.72, section_thickness=1.05,
                 cell_color=(189, 208, 228), section_color=(161, 187, 215),
-                position=(0, 0, 0.001), plane_color=(231, 240, 249), plane_opacity=0.28,
-                fade_distance=100.0, fade_strength=1.5, fade_from="camera", shadow_opacity=0.12,
+                position=(0, 0, 0.001), plane_color=(231, 240, 249), plane_opacity=0.20,
+                fade_distance=5.5, fade_strength=2.0, fade_from="camera", shadow_opacity=0.10,
             )
             self.style_grid(hasattr(self, "appearance") and self.appearance.value == "深色")
             self.scene.update_from_mjdata(data)
@@ -181,11 +189,11 @@ class BrowserEditor:
                 "3. 拖动进度检查过渡，选择插值曲线。\n"
                 "4. 姿态预览满意后，切换物理回放。\n"
                 "5. 保存到动作目录或下载 JSON。\n\n"
-                "**姿态预览**直接展示目标，不测试平衡。**物理回放**使用场景的普通位置执行器，"
-                "不等同于训练中的 BAM 或真机。明显失稳时自动暂停。\n\n"
+                "**姿态预览**直接展示目标，不测试平衡。**物理回放**使用场景的位置执行器，"
+                "并在编辑器运行时增强伺服跟踪（不修改 XML），仍不等同于训练中的 BAM 或真机。明显失稳时自动暂停。\n\n"
                 "拖动顶部标题栏移动编辑器，拖动底部手柄调整高度。鼠标拖动旋转视角，滚轮缩放。"
                 "Dev Settings 自动保存到当前浏览器，重启后恢复。"
-                "选择 XML 后点击加载，同一路径可重新加载；兼容场景沿用动作，其他模型进入观察模式。"
+                "选择 XML 后点击加载，同一路径可重新加载；关节一致时沿用动作，否则按新场景初始姿态创建动作。"
                 "多个浏览器共享同一份模型和动作。"
             )
 
@@ -227,25 +235,33 @@ class BrowserEditor:
         candidate = None
         try:
             candidate = MotionEditor(path, model=model)
-            if set(candidate.names) != set(old.names):
-                raise ValueError("模型关节与当前动作不同。")
-            candidate.loop, candidate.physics = old.loop, old.physics
-            candidate.load(old.motion.to_bytes())
-            candidate.selected = old.selected
-            candidate.seek(old.cursor)
-            candidate.dirty = old.dirty
-            data = candidate.data
-            notice = f"已加载 {path.name}，沿用 {len(old.motion.frames)} 个关键帧。"
         except ValueError as exc:
-            candidate = None
+            key = home_key_id(model)
             data = mujoco.MjData(model)
-            key = next((index for name in ("STAND", "INIT")
-                        if (index := mujoco.mj_name2id(model, mujoco.mjtObj.mjOBJ_KEY, name)) >= 0),
-                       0 if model.nkey else -1)
             if key >= 0:
                 mujoco.mj_resetDataKeyframe(model, data, key)
             mujoco.mj_forward(model, data)
             notice = f"模型观察模式；当前动作已保留。{exc}"
+        else:
+            candidate.loop, candidate.physics = old.loop, old.physics
+            compatible = set(candidate.names) == set(old.names)
+            incompatible_reason = "模型关节与当前动作不同。"
+            if compatible:
+                try:
+                    candidate.load(old.motion.to_bytes())
+                    candidate.selected = min(old.selected, len(candidate.motion.frames) - 1)
+                    candidate.seek(old.cursor)
+                    candidate.dirty = old.dirty
+                except ValueError as exc:
+                    compatible = False
+                    incompatible_reason = str(exc)
+            data = candidate.data
+            if compatible:
+                notice = f"已加载 {path.name}，沿用 {len(old.motion.frames)} 个关键帧。"
+            else:
+                notice = (f"已加载 {path.name}；旧动作与该场景不兼容，"
+                          f"已按当前初始姿态创建新的关键帧动作。{incompatible_reason}")
+                candidate.notice = notice
         try:
             self.build_scene(model, data)
         except (ValueError, RuntimeError, OSError) as exc:
