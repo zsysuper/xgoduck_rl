@@ -452,8 +452,18 @@ register_mjlab_task(
 register_mjlab_task(
     task_id="Mjlab-Velocity-Rough-XgoDuck",
     env_cfg=_xgoduck_velocity_cfg(rough=True),
-    play_env_cfg=_xgoduck_velocity_cfg(play=True, rough=True),
+    play_env_cfg=_xgoduck_velocity_cfg(rough=True, play=True),
     rl_cfg=XgoduckRlCfg,
+    runner_cls=MicroduckOnPolicyRunner,
+)
+
+from .xgoduck_fast_run import TASK as FAST_RUN_TASK, make_fast_run_cfg, make_fast_run_rl_cfg
+
+register_mjlab_task(
+    task_id=FAST_RUN_TASK,
+    env_cfg=make_fast_run_cfg(_xgoduck_velocity_cfg()),
+    play_env_cfg=make_fast_run_cfg(_xgoduck_velocity_cfg(play=True),play=True),
+    rl_cfg=make_fast_run_rl_cfg(XgoduckRlCfg),
     runner_cls=MicroduckOnPolicyRunner,
 )
 
