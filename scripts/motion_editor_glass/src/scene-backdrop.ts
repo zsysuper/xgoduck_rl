@@ -1,6 +1,7 @@
 import type { DomSnapshotOptions } from './components/liquid-glass/dom-snapshot';
 
 type PaintDom = (ctx: CanvasRenderingContext2D, root: Element, options: DomSnapshotOptions) => void;
+export const EDITOR_BACKDROP_CHANGE = 'editor-backdrop-change';
 
 let revision = 0;
 let capturedRevision = -1;

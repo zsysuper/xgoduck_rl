@@ -6,7 +6,7 @@ import { GlassLayer, type GlassOptics } from './components/liquid-glass/glass-la
 import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from './components/liquid-glass/glass-popup';
 import { GlassTabBar } from './components/liquid-glass/glass-tab-bar';
 import { MIRROR, QUICK } from './components/liquid-glass/engine';
-import { invalidateEditorBackdrop } from './scene-backdrop';
+import { EDITOR_BACKDROP_CHANGE, invalidateEditorBackdrop } from './scene-backdrop';
 
 // Configure the exported timing table without changing the vendored engine.
 QUICK.stretch.open = 3.8;
@@ -59,7 +59,8 @@ const DARK: GlassOptics = { ...LIGHT, tintColor: '#294e78', borderColor: '#b8dcf
 const SELECTED_LIGHT: GlassOptics = { ...LIGHT, tintColor: '#3278ef', borderAlpha: 0.4 };
 const SELECTED_DARK: GlassOptics = { ...DARK, tintColor: '#4589eb', borderAlpha: 0.4 };
 const THUMB: GlassOptics = { ...LIGHT, tintColor: '#ffffff', shadow: 0.3 };
-// Tall panels and groups need a narrow bezel; the pill's bend scales with height.
+// Only the outer panel uses a narrow bezel. Groups retain the kit's wider
+// liquid edge, which makes the scene bend as it crosses a group boundary.
 const PANEL_LIGHT: GlassOptics = { ...LIGHT, bendMode: 'bezel', bendDepth: 0.035,
   refraction: 0.35, dispersion: 0.01, zoom: 1, mirror: 0, reflection: 0.12, rimShine: 0.12,
   shadow: 0, pointerLight: false, cursorLight: false };
@@ -74,7 +75,7 @@ const PANEL_PINK: GlassOptics = { ...PANEL_LIGHT, tintColor: PINK.tintColor, bor
 const SELECTED_ORANGE: GlassOptics = { ...ORANGE, tintColor: '#e99b52', borderAlpha: 0.3 };
 const SELECTED_PINK: GlassOptics = { ...PINK, tintColor: '#e296b8', borderAlpha: 0.3 };
 
-// Scene changes refresh visible layers through the upstream public event.
+// Scene changes refresh only the visible layers' backdrop pixels.
 // Scroll and control animations still use the component's own invalidation.
 const sceneLayers = new Set<HTMLElement>();
 const visibleLayers = new Set<HTMLElement>();
@@ -86,6 +87,16 @@ const sceneVisibility = new IntersectionObserver(entries => {
   }
 });
 
+function observeBackdrop(host: HTMLElement) {
+  sceneLayers.add(host);
+  sceneVisibility.observe(host);
+  return () => {
+    sceneLayers.delete(host);
+    visibleLayers.delete(host);
+    sceneVisibility.unobserve(host);
+  };
+}
+
 const NativeSelect = memo(function NativeSelect({ surface }: { surface: Surface }) {
   const { host, popup: menu, open = false } = surface;
   const popup = useGlassPopup({ surface: 'liquid', tempo: 'quick' });
@@ -96,9 +107,11 @@ const NativeSelect = memo(function NativeSelect({ surface }: { surface: Surface 
     host.dataset.glassHost = '';
     host.dataset.glassAnchor = '';
     host.dataset.editorGlass = 'select';
+    const stopBackdrop = observeBackdrop(host);
     const canvas = Array.from(host.children).find((child) => child instanceof HTMLCanvasElement);
     if (canvas) host.prepend(canvas);
     return () => {
+      stopBackdrop();
       delete host.dataset.glassHost;
       delete host.dataset.glassAnchor;
       delete host.dataset.editorGlass;
@@ -211,8 +224,7 @@ const NativeGlass = memo(function NativeGlass({ surface, dark, palette, customCo
   useLayoutEffect(() => {
     host.dataset.glassHost = '';
     host.dataset.editorGlass = kind;
-    sceneLayers.add(host);
-    sceneVisibility.observe(host);
+    const stopBackdrop = observeBackdrop(host);
     // Sample the scene behind the editor, not other live glass canvases in
     // its scrolling content. The upstream snapshotter skips this subtree.
     if (kind === 'panel') host.dataset.glassSkip = '';
@@ -224,19 +236,17 @@ const NativeGlass = memo(function NativeGlass({ surface, dark, palette, customCo
       stopTracking?.();
       delete host.dataset.glassHost;
       delete host.dataset.editorGlass;
-      sceneLayers.delete(host);
-      visibleLayers.delete(host);
-      sceneVisibility.unobserve(host);
+      stopBackdrop();
       if (kind === 'panel') delete host.dataset.glassSkip;
     };
   }, [host, kind]);
   const ink = palette === '暗色';
   const orange = palette === '橙色';
   const pink = palette === '粉色';
-  const layoutSurface = kind === 'panel' || kind === 'group' || kind === 'menu';
-  const customOptics = useMemo<GlassOptics>(() => ({ ...(layoutSurface ? PANEL_LIGHT : LIGHT),
-    tintColor: customColor, borderColor: dark ? '#cbdce8' : '#ffffff' }), [layoutSurface, customColor, dark]);
-  const optics = palette === '自定义' && kind !== 'thumb' ? customOptics : layoutSurface
+  const useBezel = kind === 'panel' || kind === 'menu';
+  const customOptics = useMemo<GlassOptics>(() => ({ ...(useBezel ? PANEL_LIGHT : LIGHT),
+    tintColor: customColor, borderColor: dark ? '#cbdce8' : '#ffffff' }), [useBezel, customColor, dark]);
+  const optics = palette === '自定义' && kind !== 'thumb' ? customOptics : useBezel
     ? (orange ? PANEL_ORANGE : pink ? PANEL_PINK : ink ? PANEL_INK : dark ? PANEL_DARK : PANEL_LIGHT)
     : kind === 'thumb' ? THUMB : selected
       ? (orange ? SELECTED_ORANGE : pink ? SELECTED_PINK : ink ? SELECTED_INK : dark ? SELECTED_DARK : SELECTED_LIGHT)
@@ -245,7 +255,7 @@ const NativeGlass = memo(function NativeGlass({ surface, dark, palette, customCo
     ? { ...optics, bendMode: 'bezel', bendDepth: 0.02, refraction: 0.16, dispersion: 0.005,
       rim: 0.25, rimWidth: 0.3, rimShine: 0.08, reflection: 0.05,
       shadow: 0.12, shadowSoftness: 0.35, shadowOffset: 0.35, inner: 0.3, fresnel: 0.25 }
-    : optics, [optics, kind]);
+    : kind === 'group' ? { ...optics, shadow: 0 } : optics, [optics, kind]);
   return createPortal(
     <GlassLayer surface="liquid" material="clear" blur={kind === 'menu' ? 8 : kind === 'select' ? 2 : 0}
       tint={kind === 'thumb' ? 0.8 : selected ? 0.5 : kind === 'panel' ? 0.07 : kind === 'menu' ? 0.74 : kind === 'select' ? 0.32 : 0.13}
@@ -279,6 +289,7 @@ function start() {
   let sceneFrame = 0;
   let sceneRevision = -1;
   let sceneTail = 0;
+  const backdropChange = new Event(EDITOR_BACKDROP_CHANGE);
   const refreshScene = () => {
     const preferences = (window as typeof window & {
       XgoDuckPreferences?: { readSceneRevision?: () => number };
@@ -292,7 +303,7 @@ function start() {
     if (sceneTail > 0) {
       sceneTail--;
       invalidateEditorBackdrop();
-      for (const host of visibleLayers) host.dispatchEvent(new Event('glass-measure'));
+      for (const host of visibleLayers) host.dispatchEvent(backdropChange);
     }
     sceneFrame = requestAnimationFrame(refreshScene);
   };

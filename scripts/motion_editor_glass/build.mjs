@@ -20,11 +20,17 @@ const editorBridge = {
         'if (!view.visible && box?.contains(host)) { page.stale = true; return }',
         'if (!box) page.scrolled = true',
       ].join('\n      '));
-      return { contents: invalidateLocalSnapshot(scoped, 'const byScroll = page.scrolled'), loader: 'tsx' };
+      const contents = listenForBackdrop(invalidateLocalSnapshot(scoped, 'const byScroll = page.scrolled'),
+        "host.addEventListener('glass-measure', dirty)", "host.removeEventListener('glass-measure', dirty)", 'host',
+        'view.repaint = true; engine.wake()');
+      return { contents, loader: 'tsx' };
     });
     plugin.onLoad({ filter: /[\\/]liquid-glass[\\/]glass-popup\.tsx$/ }, async ({ path }) => {
       const source = await readFile(path, 'utf8');
-      return { contents: invalidateLocalSnapshot(source, 'const carried = rides && page.scrolled'), loader: 'tsx' };
+      const contents = listenForBackdrop(invalidateLocalSnapshot(source, 'const carried = rides && page.scrolled'),
+        "addEventListener('scroll', onScroll, { passive: true, capture: true })", "removeEventListener('scroll', onScroll, { capture: true })", 'el',
+        'if (triggerView) triggerView.repaint = true; if (panelView) panelView.repaint = true; e.wake()');
+      return { contents, loader: 'tsx' };
     });
     plugin.onLoad({ filter: /[\\/]liquid-glass[\\/]dom-snapshot\.ts$/ }, async ({ path }) => {
       const source = await readFile(path, 'utf8');
@@ -35,21 +41,20 @@ const editorBridge = {
         loader: 'ts',
       };
     });
-    plugin.onLoad({ filter: /[\\/]liquid-glass[\\/]engine\.ts$/ }, async ({ path }) => {
-      const source = await readFile(path, 'utf8');
-      const anchor = 'const dpr = Math.min(window.devicePixelRatio || 1, 2)';
-      // Text is native DOM; only the large untextured glass surfaces use a
-      // smaller raster. Buttons, menus and the tab lens keep the original DPR.
-      return { contents: replaceHook(source, anchor,
-        "const dpr = Math.min(window.devicePixelRatio || 1, m.height > 160 && v.canvas.parentElement?.matches('[data-editor-glass=panel], [data-editor-glass=group]') ? 1.25 : 2)"), loader: 'ts' };
-    });
   },
 };
 
 function invalidateLocalSnapshot(source, anchor) {
   // A shared picture can change without the control or its local canvas moving.
-  return "import { editorBackdropChanged } from '../../scene-backdrop';\n" + replaceHook(source, anchor,
+  return "import { EDITOR_BACKDROP_CHANGE, editorBackdropChanged } from '../../scene-backdrop';\n" + replaceHook(source, anchor,
     `if (editorBackdropChanged(page.canvas)) page.stale = true;\n${anchor}`);
+}
+
+function listenForBackdrop(source, add, remove, host, requestDraw) {
+  // Camera and pose changes change pixels, not the view's geometry or colours.
+  const listening = replaceHook(source, add,
+    `${add}\nconst onEditorBackdrop = () => { ${requestDraw} };\n${host}.addEventListener(EDITOR_BACKDROP_CHANGE, onEditorBackdrop);`);
+  return replaceHook(listening, remove, `${remove}\n${host}.removeEventListener(EDITOR_BACKDROP_CHANGE, onEditorBackdrop);`);
 }
 
 await build({
