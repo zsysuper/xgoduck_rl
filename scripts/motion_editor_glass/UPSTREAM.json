@@ -3,7 +3,7 @@
   "commit": "38ed8b9b2792e80cc6878230f395318a9c1d4d61",
   "license": "MIT",
   "source": "src/components/liquid-glass",
-  "policy": "Vendored files are byte-identical to upstream. Customize only the editor bridge and public props.",
+  "policy": "Vendored files are byte-identical to upstream. Editor-specific build hooks are isolated in build.mjs; the upstream shaders are unchanged.",
   "tabBar": "GlassTabBar with glass-tab-bar-motion.ts from the same commit; motion attribution is preserved in LICENSE.",
   "uiSdk": {
     "@ui-sdk/core": "0.1.0-beta.13",

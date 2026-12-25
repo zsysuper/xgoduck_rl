@@ -4,7 +4,7 @@
   "version": "1.0.0",
   "type": "module",
   "scripts": {
-    "build": "esbuild src/editor-glass.tsx --bundle --minify --format=iife --target=es2022 --jsx=automatic --define:process.env.NODE_ENV=\"\\\"production\\\"\" --legal-comments=linked --outfile=editor-glass.js"
+    "build": "node build.mjs"
   },
   "dependencies": {
     "@ui-sdk/core": "0.1.0-beta.13",

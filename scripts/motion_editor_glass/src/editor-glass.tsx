@@ -6,6 +6,7 @@ import { GlassLayer, type GlassOptics } from './components/liquid-glass/glass-la
 import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from './components/liquid-glass/glass-popup';
 import { GlassTabBar } from './components/liquid-glass/glass-tab-bar';
 import { MIRROR, QUICK } from './components/liquid-glass/engine';
+import { invalidateEditorBackdrop } from './scene-backdrop';
 
 // Configure the exported timing table without changing the vendored engine.
 QUICK.stretch.open = 3.8;
@@ -262,6 +263,7 @@ const SyncTheme = memo(function SyncTheme({ host, dark, palette, customColor }: 
     // Notify the upstream engine after React commits the new optics. It
     // observes data-theme, not Viser's attributes, to reread every canvas.
     const theme = `${palette}/${dark ? 'dark' : 'light'}/${customColor}`;
+    invalidateEditorBackdrop();
     if (host.dataset.theme !== theme) host.dataset.theme = theme;
   }, [host, dark, palette, customColor]);
   return null;
@@ -289,11 +291,13 @@ function start() {
     }
     if (sceneTail > 0) {
       sceneTail--;
+      invalidateEditorBackdrop();
       for (const host of visibleLayers) host.dispatchEvent(new Event('glass-measure'));
     }
     sceneFrame = requestAnimationFrame(refreshScene);
   };
   sceneFrame = requestAnimationFrame(refreshScene);
+  addEventListener('resize', invalidateEditorBackdrop);
   const ids = new WeakMap<HTMLElement, number>();
   let nextId = 0;
   let previous: Surface[] = [];
@@ -424,6 +428,7 @@ function start() {
   sync();
   addEventListener('pagehide', () => {
     cancelAnimationFrame(sceneFrame);
+    removeEventListener('resize', invalidateEditorBackdrop);
     sceneVisibility.disconnect();
     observer.disconnect();
     themeObserver.disconnect();
