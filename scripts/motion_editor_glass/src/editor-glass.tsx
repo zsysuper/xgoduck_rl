@@ -5,11 +5,14 @@ import { createRoot } from 'react-dom/client';
 import { GlassLayer, type GlassOptics } from './components/liquid-glass/glass-layer';
 import { GlassPopupAnchor, GlassPopupSurface, useGlassPopup } from './components/liquid-glass/glass-popup';
 import { GlassTabBar } from './components/liquid-glass/glass-tab-bar';
-import { QUICK } from './components/liquid-glass/engine';
+import { MIRROR, QUICK } from './components/liquid-glass/engine';
 
 // Configure the exported timing table without changing the vendored engine.
 QUICK.stretch.open = 3.8;
 QUICK.stretch.close = 3.0;
+// Live scene reflections already follow each frame. Comparing their pictures
+// for a second fade forces synchronous GPU readback on every visible surface.
+MIRROR.fade = 0;
 
 type Kind = 'panel' | 'group' | 'button' | 'thumb' | 'tabs' | 'select' | 'menu' | 'checkbox' | 'switch' | 'input';
 type Surface = { host: HTMLElement; kind: Kind; id: number; selected: boolean; disabled: boolean; value?: string; popup?: HTMLElement; open?: boolean };
@@ -38,7 +41,7 @@ const DARK: GlassOptics = { ...LIGHT, tintColor: '#294e78', borderColor: '#b8dcf
 const SELECTED_LIGHT: GlassOptics = { ...LIGHT, tintColor: '#3278ef', borderAlpha: 0.4 };
 const SELECTED_DARK: GlassOptics = { ...DARK, tintColor: '#4589eb', borderAlpha: 0.4 };
 const THUMB: GlassOptics = { ...LIGHT, tintColor: '#ffffff', shadow: 0.3 };
-// A tall panel needs a narrow bezel; the default pill's bend scales with its height.
+// Tall panels and groups need a narrow bezel; the pill's bend scales with height.
 const PANEL_LIGHT: GlassOptics = { ...LIGHT, bendMode: 'bezel', bendDepth: 0.035,
   refraction: 0.35, dispersion: 0.01, zoom: 1, mirror: 0, reflection: 0.12, rimShine: 0.12,
   pointerLight: false, cursorLight: false };
@@ -178,20 +181,25 @@ const NativeGlass = memo(function NativeGlass({ surface, dark, palette, customCo
   useLayoutEffect(() => {
     host.dataset.glassHost = '';
     host.dataset.editorGlass = kind;
+    // Sample the scene behind the editor, not other live glass canvases in
+    // its scrolling content. The upstream snapshotter skips this subtree.
+    if (kind === 'panel') host.dataset.glassSkip = '';
     // A portal normally appends. The library requires the canvas as the FIRST child.
     const canvas = Array.from(host.children).find((child) => child instanceof HTMLCanvasElement);
     if (canvas) host.prepend(canvas);
     return () => {
       delete host.dataset.glassHost;
       delete host.dataset.editorGlass;
+      if (kind === 'panel') delete host.dataset.glassSkip;
     };
   }, [host, kind]);
   const ink = palette === '暗色';
   const orange = palette === '橙色';
   const pink = palette === '粉色';
-  const customOptics = useMemo<GlassOptics>(() => ({ ...((kind === 'panel' || kind === 'menu') ? PANEL_LIGHT : LIGHT),
-    tintColor: customColor, borderColor: dark ? '#cbdce8' : '#ffffff' }), [kind, customColor, dark]);
-  const optics = palette === '自定义' && kind !== 'thumb' ? customOptics : (kind === 'panel' || kind === 'menu')
+  const layoutSurface = kind === 'panel' || kind === 'group' || kind === 'menu';
+  const customOptics = useMemo<GlassOptics>(() => ({ ...(layoutSurface ? PANEL_LIGHT : LIGHT),
+    tintColor: customColor, borderColor: dark ? '#cbdce8' : '#ffffff' }), [layoutSurface, customColor, dark]);
+  const optics = palette === '自定义' && kind !== 'thumb' ? customOptics : layoutSurface
     ? (orange ? PANEL_ORANGE : pink ? PANEL_PINK : ink ? PANEL_INK : dark ? PANEL_DARK : PANEL_LIGHT)
     : kind === 'thumb' ? THUMB : selected
       ? (orange ? SELECTED_ORANGE : pink ? SELECTED_PINK : ink ? SELECTED_INK : dark ? SELECTED_DARK : SELECTED_LIGHT)
@@ -237,9 +245,6 @@ function start() {
   let previousPalette: string | undefined;
   let previousColor: string | undefined;
   let scheduled = false;
-  let scrollingPanel: HTMLElement | null = null;
-  let scrollRestTimer = 0;
-  let scrollRestFrame = 0;
   const menuOwners = new WeakMap<HTMLElement, HTMLElement>();
   const selectMenus = new WeakMap<HTMLElement, HTMLElement>();
   let lastSelect: HTMLElement | null = null;
@@ -341,31 +346,6 @@ function start() {
     scheduled = true;
     requestAnimationFrame(sync);
   }
-  function scrollSurface(event: Event) {
-    const viewport = event.target instanceof Element ? event.target.closest('.mantine-ScrollArea-viewport') : null;
-    if (!viewport?.querySelector('#motion-editor-style')) return;
-    const panel = viewport.closest<HTMLElement>(`${PANEL}, .mantine-Paper-root:has(#motion-editor-style):not([data-with-border])`);
-    if (!panel) return;
-    if (scrollingPanel && scrollingPanel !== panel) delete scrollingPanel.dataset.editorScrolling;
-    scrollingPanel = panel;
-    if (!panel.hasAttribute('data-editor-scrolling')) panel.dataset.editorScrolling = '';
-    clearTimeout(scrollRestTimer);
-    cancelAnimationFrame(scrollRestFrame);
-    // Wheel/touch set the stable surface before the compositor moves the
-    // content; scroll also covers the scrollbar and keyboard navigation.
-    scrollRestTimer = window.setTimeout(() => {
-      scrollRestFrame = requestAnimationFrame(() => {
-        scrollRestFrame = requestAnimationFrame(() => {
-          delete panel.dataset.editorScrolling;
-          scrollingPanel = null;
-          // Refresh snapshots after restoring the live surfaces. Use the
-          // engine's existing notification without changing native theme state.
-          const theme = mount.dataset.theme;
-          if (theme !== undefined) { delete mount.dataset.theme; mount.dataset.theme = theme; }
-        });
-      });
-    }, 120);
-  }
   const observer = new MutationObserver((records) => {
     // The popup engine writes its reveal progress each frame. Those writes
     // do not change native state and must not scan/re-render the whole editor.
@@ -379,9 +359,6 @@ function start() {
     attributeFilter: ['disabled', 'aria-disabled', 'aria-pressed', 'aria-selected', 'data-expanded', 'style'] });
   document.addEventListener('focusin', schedule);
   document.addEventListener('change', schedule);
-  document.addEventListener('wheel', scrollSurface, { passive: true, capture: true });
-  document.addEventListener('touchmove', scrollSurface, { passive: true, capture: true });
-  document.addEventListener('scroll', scrollSurface, { passive: true, capture: true });
   const trackSelect = (event: PointerEvent) => {
     lastSelect = event.target instanceof Element ? event.target.closest<HTMLElement>('.mantine-Select-wrapper') : null;
   };
@@ -394,12 +371,6 @@ function start() {
     themeObserver.disconnect();
     document.removeEventListener('focusin', schedule);
     document.removeEventListener('change', schedule);
-    document.removeEventListener('wheel', scrollSurface, { capture: true });
-    document.removeEventListener('touchmove', scrollSurface, { capture: true });
-    document.removeEventListener('scroll', scrollSurface, { capture: true });
-    clearTimeout(scrollRestTimer);
-    cancelAnimationFrame(scrollRestFrame);
-    if (scrollingPanel) delete scrollingPanel.dataset.editorScrolling;
     document.removeEventListener('pointerdown', trackSelect, true);
     root.unmount();
     mount.remove();
