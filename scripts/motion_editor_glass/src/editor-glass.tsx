@@ -17,6 +17,23 @@ MIRROR.fade = 0;
 type Kind = 'panel' | 'group' | 'button' | 'thumb' | 'tabs' | 'select' | 'menu' | 'checkbox' | 'switch' | 'input';
 type Surface = { host: HTMLElement; kind: Kind; id: number; selected: boolean; disabled: boolean; value?: string; popup?: HTMLElement; open?: boolean };
 const PANEL = '[data-testid="floating-panel"]:has(#motion-editor-style)';
+
+function trackPanelPosition(panel: HTMLElement) {
+  const position = () => `${panel.style.left}/${panel.style.right}/${panel.style.top}/${panel.style.bottom}`;
+  let previous = position();
+  const observer = new MutationObserver(() => {
+    const next = position();
+    if (next === previous) return;
+    previous = next;
+    // Moving this container shifts its glass over a stationary scene, just as
+    // scrolling it does. The kit's capture listeners refresh layers, popup
+    // anchors and the tab lens together on the next draw.
+    panel.dispatchEvent(new Event('scroll'));
+  });
+  observer.observe(panel, { attributes: true, attributeFilter: ['style'] });
+  return () => observer.disconnect();
+}
+
 const SELECTORS: [Kind, string][] = [
   ['panel', PANEL],
   // On small screens Viser uses a docked Paper instead of a floating panel.
@@ -198,10 +215,12 @@ const NativeGlass = memo(function NativeGlass({ surface, dark, palette, customCo
     // Sample the scene behind the editor, not other live glass canvases in
     // its scrolling content. The upstream snapshotter skips this subtree.
     if (kind === 'panel') host.dataset.glassSkip = '';
+    const stopTracking = kind === 'panel' && host.matches(PANEL) ? trackPanelPosition(host) : undefined;
     // A portal normally appends. The library requires the canvas as the FIRST child.
     const canvas = Array.from(host.children).find((child) => child instanceof HTMLCanvasElement);
     if (canvas) host.prepend(canvas);
     return () => {
+      stopTracking?.();
       delete host.dataset.glassHost;
       delete host.dataset.editorGlass;
       sceneLayers.delete(host);

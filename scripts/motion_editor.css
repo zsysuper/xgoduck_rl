@@ -191,8 +191,20 @@ html[data-mantine-color-scheme="dark"] [data-testid="floating-panel"]:has(#motio
 body:has(#motion-editor-style) div:has(> [data-testid="floating-panel"]) {
   overflow: clip !important;
 }
-[data-testid="floating-panel"]:has(#motion-editor-style) .mantine-ScrollArea-viewport {
+.mantine-ScrollArea-viewport:has(#motion-editor-style) {
   overflow-anchor: none;
+  overflow-x: hidden !important;
+}
+/* Clip the oversized glass canvases before they can enlarge the scrollable
+   width. Hiding the scrollbar alone still lets focus move the content sideways. */
+.mantine-ScrollArea-viewport:has(#motion-editor-style) > .mantine-ScrollArea-content {
+  min-width: 0;
+  width: 100%;
+  overflow-x: clip;
+}
+.mantine-ScrollArea-root:has(> .mantine-ScrollArea-viewport #motion-editor-style)
+  > .mantine-ScrollArea-scrollbar[data-orientation="horizontal"] {
+  display: none !important;
 }
 body:has(#motion-editor-style) .mantine-Tabs-panel {
   min-height: var(--editor-tab-height, 0px);
