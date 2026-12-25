@@ -27,7 +27,12 @@ const editorBridge = {
     });
     plugin.onLoad({ filter: /[\\/]liquid-glass[\\/]glass-popup\.tsx$/ }, async ({ path }) => {
       const source = await readFile(path, 'utf8');
-      const contents = listenForBackdrop(invalidateLocalSnapshot(source, 'const carried = rides && page.scrolled'),
+      // The kit's menu is designed over text. Use a clearer material over the
+      // editor's 3D scene and keep a light frost on the open option list.
+      const clearTrigger = replaceHook(source, 'const TINT = 0.6', 'const TINT = 0.16');
+      const clearPopup = replaceHook(clearTrigger, 'const CARD = { tint: 0.6, darkTint: 0.6, dark: [0, 0, 0] as Rgb, blur: 10.25, frostMix: 0.89,',
+        'const CARD = { tint: 0.28, darkTint: 0.32, dark: [0, 0, 0] as Rgb, blur: 3.5, frostMix: 0.55,');
+      const contents = listenForBackdrop(invalidateLocalSnapshot(clearPopup, 'const carried = rides && page.scrolled'),
         "addEventListener('scroll', onScroll, { passive: true, capture: true })", "removeEventListener('scroll', onScroll, { capture: true })", 'el',
         'if (triggerView) triggerView.repaint = true; if (panelView) panelView.repaint = true; e.wake()');
       return { contents, loader: 'tsx' };

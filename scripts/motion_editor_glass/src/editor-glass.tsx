@@ -61,12 +61,12 @@ const SELECTED_DARK: GlassOptics = { ...DARK, tintColor: '#4589eb', borderAlpha:
 const THUMB: GlassOptics = { ...LIGHT, tintColor: '#ffffff', shadow: 0.3 };
 // Only the outer panel uses a narrow bezel. Groups retain the kit's wider
 // liquid edge, which makes the scene bend as it crosses a group boundary.
-const PANEL_LIGHT: GlassOptics = { ...LIGHT, bendMode: 'bezel', bendDepth: 0.035,
-  refraction: 0.35, dispersion: 0.01, zoom: 1, mirror: 0, reflection: 0.12, rimShine: 0.12,
+const PANEL_LIGHT: GlassOptics = { ...LIGHT, bendMode: 'bezel', bendDepth: 0.06,
+  refraction: 0.6, dispersion: 0.01, zoom: 1, mirror: 0, reflection: 0.12, rimShine: 0.22,
   shadow: 0, pointerLight: false, cursorLight: false };
 const PANEL_DARK: GlassOptics = { ...PANEL_LIGHT, tintColor: DARK.tintColor, borderColor: DARK.borderColor };
 const INK: GlassOptics = { ...DARK, tintColor: '#242c31', borderColor: '#d0dce3', saturation: 0.65 };
-const PANEL_INK: GlassOptics = { ...PANEL_DARK, ...INK, shadow: 0 };
+const PANEL_INK: GlassOptics = { ...PANEL_DARK, tintColor: INK.tintColor, borderColor: INK.borderColor, saturation: INK.saturation };
 const SELECTED_INK: GlassOptics = { ...INK, tintColor: '#607884', borderAlpha: 0.3 };
 const ORANGE: GlassOptics = { ...LIGHT, tintColor: '#ffe3c0', borderColor: '#fff6e5', saturation: 1.1 };
 const PINK: GlassOptics = { ...LIGHT, tintColor: '#ffe1ee', borderColor: '#fff1f9', saturation: 1.1 };
@@ -258,7 +258,7 @@ const NativeGlass = memo(function NativeGlass({ surface, dark, palette, customCo
     : kind === 'group' ? { ...optics, shadow: 0 } : optics, [optics, kind]);
   return createPortal(
     <GlassLayer surface="liquid" material="clear" blur={kind === 'menu' ? 8 : kind === 'select' ? 2 : 0}
-      tint={kind === 'thumb' ? 0.8 : selected ? 0.5 : kind === 'panel' ? 0.07 : kind === 'menu' ? 0.74 : kind === 'select' ? 0.32 : 0.13}
+      tint={kind === 'thumb' ? 0.8 : selected ? 0.5 : kind === 'panel' ? 0.045 : kind === 'group' ? 0.09 : kind === 'menu' ? 0.74 : kind === 'select' ? 0.32 : 0.13}
       optics={surfaceOptics} live={false} swell={kind === 'button' || kind === 'thumb' || kind === 'checkbox'} pull={kind === 'button'} disabled={disabled}
       flash={kind === 'input' || kind === 'switch' ? 0.35 : 0}
       pulse={kind === 'checkbox' || kind === 'switch' ? Number(selected) : undefined}

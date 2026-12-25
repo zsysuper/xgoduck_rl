@@ -10,7 +10,8 @@
   let sceneRevision = 0;
   const sceneMatrices = new Map();
   let sceneNodes = {};
-  let sceneCanvasSize = '';
+  let sceneCanvas;
+  let sceneCanvasState = '';
   // Compare the rendered scene, not incoming pose messages: the robot often
   // receives identical poses, and camera damping continues after pointerup.
   function readSceneRevision() {
@@ -43,8 +44,15 @@
       sceneNodes = { ...nodes };
       changed = true;
     }
-    const size = `${current.canvas?.width}/${current.canvas?.height}`;
-    if (size !== sceneCanvasSize) { sceneCanvasSize = size; changed = true; }
+    // Viser fades its canvas from 5% to full opacity after the environment
+    // loads. The scene can already be still while that fade is in progress.
+    const canvas = current.canvas;
+    const canvasState = `${canvas?.width}/${canvas?.height}/${canvas?.style.opacity}`;
+    if (canvas !== sceneCanvas || canvasState !== sceneCanvasState) {
+      sceneCanvas = canvas;
+      sceneCanvasState = canvasState;
+      changed = true;
+    }
     if (changed) sceneRevision++;
     return sceneRevision;
   }
