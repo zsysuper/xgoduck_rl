@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "defaultActionId": "fast-run-viser",
+  "actions": [
+    {
+      "id": "fast-run-viser",
+      "name": "HuskyDuck PPO 快速迈步预览",
+      "command": "ssh -o BatchMode=yes -o UpdateHostKeys=no -o ExitOnForwardFailure=yes -L 127.0.0.1:8098:127.0.0.1:8098 gpu 'cd ~/xgoduck_runs/fast_run_20261224_6b2d2673 && OMP_NUM_THREADS=2 .venv/bin/python scripts/view_fast_run.py --checkpoint logs/rsl_rl/xgoduck_fast_run/20261224_234936_fast/model_1800.pt --speed .5 --num-envs 2048 --port 8098'",
+      "cwd": ".",
+      "background": true,
+      "source": "agent",
+      "readiness": {
+        "outputPatterns": ["[VISER] http://127.0.0.1:8098"],
+        "timeoutMs": 60000
+      },
+      "open": {
+        "type": "preview",
+        "url": "http://127.0.0.1:8098/"
+      }
+    }
+  ]
+}
