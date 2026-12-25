@@ -7,6 +7,47 @@
   const bound = new WeakSet();
   let guiStore;
   let guiViewer;
+  let sceneRevision = 0;
+  const sceneMatrices = new Map();
+  let sceneNodes = {};
+  let sceneCanvasSize = '';
+  // Compare the rendered scene, not incoming pose messages: the robot often
+  // receives identical poses, and camera damping continues after pointerup.
+  function readSceneRevision() {
+    if (!guiViewer) return sceneRevision;
+    const current = guiViewer.mutable.current;
+    let changed = false;
+    const seen = new Set();
+    const matrix = (key, object, values) => {
+      if (!values) return;
+      seen.add(key);
+      const before = sceneMatrices.get(key);
+      if (before?.object === object && before.values.length === values.length
+          && values.every((value, index) => value === before.values[index])) return;
+      sceneMatrices.set(key, { object, values: Array.from(values) });
+      changed = true;
+    };
+    matrix('camera/world', current.camera, current.camera?.matrixWorld.elements);
+    matrix('camera/projection', current.camera, current.camera?.projectionMatrix.elements);
+    for (const [name, node] of Object.entries(current.nodeRefFromName)) {
+      if (node) matrix(`node/${name}`, node, node.matrixWorld.elements);
+    }
+    for (const key of sceneMatrices.keys()) if (!seen.has(key)) {
+      sceneMatrices.delete(key);
+      changed = true;
+    }
+    const nodes = guiViewer.useSceneTree.getAll();
+    const names = Object.keys(nodes);
+    if (names.length !== Object.keys(sceneNodes).length
+        || names.some((name) => nodes[name] !== sceneNodes[name])) {
+      sceneNodes = { ...nodes };
+      changed = true;
+    }
+    const size = `${current.canvas?.width}/${current.canvas?.height}`;
+    if (size !== sceneCanvasSize) { sceneCanvasSize = size; changed = true; }
+    if (changed) sceneRevision++;
+    return sceneRevision;
+  }
   const restoredAppearance = new Set();
   const appearances = ["浅色", "深色", "暗色", "橙色", "粉色", "自定义"];
   const validColor = (value) => Array.isArray(value) && value.length === 3
@@ -198,6 +239,7 @@
     });
   }).observe(document.documentElement, { childList: true, subtree: true });
   window.XgoDuckPreferences = {
+    readSceneRevision,
     sendGuiMessage(viewer, message, fallback) {
       const label = viewer.useGuiConfig.get(message.uuid)?.props?.label;
       if (label === "外观" && appearances.includes(message.updates?.value)) {

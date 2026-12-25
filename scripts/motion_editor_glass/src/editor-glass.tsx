@@ -44,10 +44,10 @@ const THUMB: GlassOptics = { ...LIGHT, tintColor: '#ffffff', shadow: 0.3 };
 // Tall panels and groups need a narrow bezel; the pill's bend scales with height.
 const PANEL_LIGHT: GlassOptics = { ...LIGHT, bendMode: 'bezel', bendDepth: 0.035,
   refraction: 0.35, dispersion: 0.01, zoom: 1, mirror: 0, reflection: 0.12, rimShine: 0.12,
-  pointerLight: false, cursorLight: false };
+  shadow: 0, pointerLight: false, cursorLight: false };
 const PANEL_DARK: GlassOptics = { ...PANEL_LIGHT, tintColor: DARK.tintColor, borderColor: DARK.borderColor };
 const INK: GlassOptics = { ...DARK, tintColor: '#242c31', borderColor: '#d0dce3', saturation: 0.65 };
-const PANEL_INK: GlassOptics = { ...PANEL_DARK, ...INK };
+const PANEL_INK: GlassOptics = { ...PANEL_DARK, ...INK, shadow: 0 };
 const SELECTED_INK: GlassOptics = { ...INK, tintColor: '#607884', borderAlpha: 0.3 };
 const ORANGE: GlassOptics = { ...LIGHT, tintColor: '#ffe3c0', borderColor: '#fff6e5', saturation: 1.1 };
 const PINK: GlassOptics = { ...LIGHT, tintColor: '#ffe1ee', borderColor: '#fff1f9', saturation: 1.1 };
@@ -55,6 +55,18 @@ const PANEL_ORANGE: GlassOptics = { ...PANEL_LIGHT, tintColor: ORANGE.tintColor,
 const PANEL_PINK: GlassOptics = { ...PANEL_LIGHT, tintColor: PINK.tintColor, borderColor: PINK.borderColor };
 const SELECTED_ORANGE: GlassOptics = { ...ORANGE, tintColor: '#e99b52', borderAlpha: 0.3 };
 const SELECTED_PINK: GlassOptics = { ...PINK, tintColor: '#e296b8', borderAlpha: 0.3 };
+
+// Scene changes refresh visible layers through the upstream public event.
+// Scroll and control animations still use the component's own invalidation.
+const sceneLayers = new Set<HTMLElement>();
+const visibleLayers = new Set<HTMLElement>();
+const sceneVisibility = new IntersectionObserver(entries => {
+  for (const entry of entries) {
+    const host = entry.target as HTMLElement;
+    if (entry.isIntersecting && sceneLayers.has(host)) visibleLayers.add(host);
+    else visibleLayers.delete(host);
+  }
+});
 
 const NativeSelect = memo(function NativeSelect({ surface }: { surface: Surface }) {
   const { host, popup: menu, open = false } = surface;
@@ -181,6 +193,8 @@ const NativeGlass = memo(function NativeGlass({ surface, dark, palette, customCo
   useLayoutEffect(() => {
     host.dataset.glassHost = '';
     host.dataset.editorGlass = kind;
+    sceneLayers.add(host);
+    sceneVisibility.observe(host);
     // Sample the scene behind the editor, not other live glass canvases in
     // its scrolling content. The upstream snapshotter skips this subtree.
     if (kind === 'panel') host.dataset.glassSkip = '';
@@ -190,6 +204,9 @@ const NativeGlass = memo(function NativeGlass({ surface, dark, palette, customCo
     return () => {
       delete host.dataset.glassHost;
       delete host.dataset.editorGlass;
+      sceneLayers.delete(host);
+      visibleLayers.delete(host);
+      sceneVisibility.unobserve(host);
       if (kind === 'panel') delete host.dataset.glassSkip;
     };
   }, [host, kind]);
@@ -212,7 +229,7 @@ const NativeGlass = memo(function NativeGlass({ surface, dark, palette, customCo
   return createPortal(
     <GlassLayer surface="liquid" material="clear" blur={kind === 'menu' ? 8 : kind === 'select' ? 2 : 0}
       tint={kind === 'thumb' ? 0.8 : selected ? 0.5 : kind === 'panel' ? 0.07 : kind === 'menu' ? 0.74 : kind === 'select' ? 0.32 : 0.13}
-      optics={surfaceOptics} live swell={kind === 'button' || kind === 'thumb' || kind === 'checkbox'} pull={kind === 'button'} disabled={disabled}
+      optics={surfaceOptics} live={false} swell={kind === 'button' || kind === 'thumb' || kind === 'checkbox'} pull={kind === 'button'} disabled={disabled}
       flash={kind === 'input' || kind === 'switch' ? 0.35 : 0}
       pulse={kind === 'checkbox' || kind === 'switch' ? Number(selected) : undefined}
       trigger={kind === 'thumb' ? '.mantine-Slider-root, .mantine-ColorInput-saturation, .mantine-ColorInput-slider' : kind === 'checkbox' ? '.mantine-Checkbox-root' : kind === 'switch' ? '.mantine-Switch-root' : undefined}
@@ -238,6 +255,26 @@ function start() {
   mount.dataset.glassSkip = '';
   document.body.append(mount);
   const root = createRoot(mount);
+  let sceneFrame = 0;
+  let sceneRevision = -1;
+  let sceneTail = 0;
+  const refreshScene = () => {
+    const preferences = (window as typeof window & {
+      XgoDuckPreferences?: { readSceneRevision?: () => number };
+    }).XgoDuckPreferences;
+    const revision = preferences?.readSceneRevision?.();
+    if (revision !== undefined && revision !== sceneRevision) {
+      sceneRevision = revision;
+      // Keep one follow-up frame for a renderer scheduled after this callback.
+      sceneTail = 2;
+    }
+    if (sceneTail > 0) {
+      sceneTail--;
+      for (const host of visibleLayers) host.dispatchEvent(new Event('glass-measure'));
+    }
+    sceneFrame = requestAnimationFrame(refreshScene);
+  };
+  sceneFrame = requestAnimationFrame(refreshScene);
   const ids = new WeakMap<HTMLElement, number>();
   let nextId = 0;
   let previous: Surface[] = [];
@@ -367,6 +404,8 @@ function start() {
   themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-mantine-color-scheme', 'data-editor-appearance', 'data-editor-custom-color'] });
   sync();
   addEventListener('pagehide', () => {
+    cancelAnimationFrame(sceneFrame);
+    sceneVisibility.disconnect();
     observer.disconnect();
     themeObserver.disconnect();
     document.removeEventListener('focusin', schedule);

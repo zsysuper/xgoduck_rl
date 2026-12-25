@@ -758,6 +758,14 @@ body:has(#motion-editor-style) [data-editor-glass][data-glass-ready] {
 body:has(#motion-editor-style) [data-editor-glass="panel"][data-glass-ready]::before {
   content: none;
 }
+/* Static layout shadows belong to the compositor, so the live glass canvas
+   does not need hundreds of extra transparent rows below each tall panel. */
+body:has(#motion-editor-style) [data-editor-glass="panel"][data-glass-ready] {
+  box-shadow: 0 12px 32px rgba(13,34,64,.14) !important;
+}
+body:has(#motion-editor-style) [data-editor-glass="group"][data-glass-ready] {
+  box-shadow: 0 2px 5px rgba(13,34,64,.07) !important;
+}
 @media (prefers-reduced-motion: reduce) {
   body:has(#motion-editor-style) [data-editor-glass] { transition: none !important; }
   body:has(#motion-editor-style) [data-editor-glass="checkbox"] svg { animation: none !important; }
