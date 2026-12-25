@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import functools
 import html
+import json
 from pathlib import Path
 import threading
 import time
@@ -54,7 +55,7 @@ class BrowserEditor:
         self.view_model, self.view_data = editor.model, editor.data
         self.observation_only = False
         self.server.gui.configure_theme(
-            control_layout="floating", control_width="large", dark_mode=False,
+            control_layout="floating", control_width="large", dark_mode=True,
             show_logo=False, show_share_button=False, brand_color=(50, 120, 239),
         )
         self.server.scene.set_up_direction("+z")
@@ -69,6 +70,8 @@ class BrowserEditor:
         for client in server.get_clients().values():
             self.set_camera(client)
         self.sync_editor()
+        # Preference messages must wait until every input callback is registered.
+        self.server.gui.add_html('<span id="motion-editor-ready" hidden></span>')
 
     def build_scene(self, model, data):
         with self.server.atomic():
@@ -83,7 +86,7 @@ class BrowserEditor:
                 position=(0, 0, 0.001), plane_color=(231, 240, 249), plane_opacity=0.20,
                 fade_distance=5.5, fade_strength=2.0, fade_from="camera", shadow_opacity=0.10,
             )
-            self.style_grid(hasattr(self, "appearance") and self.appearance.value == "深色")
+            self.style_grid(not hasattr(self, "appearance") or self.appearance.value in ("深色", "暗色"))
             self.scene.update_from_mjdata(data)
 
     def set_camera(self, client):
@@ -129,6 +132,8 @@ class BrowserEditor:
             self.restart.on_click(self.guard(self.restart_action))
             self.loop = gui.add_checkbox("循环播放", initial_value=True)
             self.loop.on_update(self.guard(self.change_loop))
+            self.balance_control = gui.add_checkbox("平衡控制", initial_value=e.balance_enabled)
+            self.balance_control.on_update(self.guard(self.change_balance))
             self.scrub = gui.add_slider("进度 (s)", min=0.0, max=e.duration,
                                        step=0.01, initial_value=0.0)
             self.scrub.on_update(self.guard(self.scrub_action))
@@ -207,8 +212,10 @@ class BrowserEditor:
                                   self.load_button, self.refresh_button, self.upload]
             self.refresh_files(None)
         with tabs.add_tab("设置"):
-            self.appearance = gui.add_dropdown("外观", ("本地设置", "浅色", "深色"), initial_value="本地设置")
+            self.appearance = gui.add_dropdown("外观", ("浅色", "深色", "暗色", "橙色", "粉色", "自定义"), initial_value="深色")
+            self.custom_color = gui.add_rgb("自定义颜色", initial_value=(143, 177, 212), visible=False)
             self.appearance.on_update(self.guard(self.change_appearance))
+            self.custom_color.on_update(self.guard(self.change_custom_color))
             camera = gui.add_button("重置观察视角")
             camera.on_click(self.guard(lambda event: self.set_camera(event.client)))
             gui.add_markdown(
@@ -272,6 +279,7 @@ class BrowserEditor:
             notice = f"模型观察模式；当前动作已保留。{exc}"
         else:
             candidate.loop, candidate.physics = old.loop, old.physics
+            candidate.balance_enabled = old.balance_enabled
             compatible = set(candidate.names) == set(old.names)
             incompatible_reason = "模型关节与当前动作不同。"
             if compatible:
@@ -400,6 +408,8 @@ class BrowserEditor:
                                      if method == e.motion.interpolation)
             self.mode.value = "物理回放" if e.physics else "姿态预览"
             self.loop.value = e.loop
+            self.balance_control.value = e.balance_enabled
+            self.balance_control.disabled = self.observation_only or e.playing or not e.physics or not e.balance.available
             self.transport.label = "暂停" if e.playing else "播放"
             self.transport.icon = "player-pause" if e.playing else "player-play"
             for name, slider in self.joint_controls:
@@ -445,12 +455,21 @@ class BrowserEditor:
         dirty = "未保存" if e.dirty else "已保存"
         mode = "物理回放" if e.physics else "姿态预览"
         error = float(np.max(np.abs(np.degrees(e.target - e.data.qpos[e.qpos_ids]))))
-        extra = f" · 跟踪偏差 {error:.1f}°" if e.physics else ""
+        metrics = []
+        if e.physics:
+            balanced = e.balance_enabled and e.balance.available
+            metrics = [f'{"动作偏差" if balanced else "跟踪偏差"} {error:.1f}°',
+                       f'仿真 {e.data.time:.1f} s']
+            if balanced:
+                metrics = [metrics[0], f'倾角 {e.balance.tilt_degrees:.1f}°',
+                           e.balance.contact_label, metrics[1]]
+        metric_html = ''.join(f'<span>{html.escape(value)}</span>' for value in metrics)
         self.status.content = (
             f'<div class="editor-status" data-playing="{str(e.playing).lower()}">'
             f'<div class="editor-status-line"><span class="editor-state"><i class="editor-dot"></i>'
             f'{mode} · {state}</span><span class="editor-counter">{e.cursor:.2f} / {e.duration:.2f} s</span></div>'
-            f'<div class="editor-meta">{len(e.motion.frames)} 帧 · {dirty}{extra}</div>'
+            f'<div class="editor-meta">{len(e.motion.frames)} 帧 · {dirty}</div>'
+            f'<div class="editor-metrics">{metric_html}</div>'
             f'<p class="editor-notice">{html.escape(e.notice)}</p></div>'
         )
 
@@ -467,14 +486,26 @@ class BrowserEditor:
         self.editor.notice = "模式已切换；点击播放开始。"
 
     def change_appearance(self, event):
-        dark = event.target.value == "深色"
-        if event.target.value != "本地设置":
-            # Save before the following theme message restores local preferences.
-            # Per-connection messages are not replayed to future browser clients.
-            for client in self.server.get_clients().values():
-                client._websock_connection.queue_message(viser._messages.RunJavascriptMessage(
-                    source=f"window.XgoDuckPreferences.setTheme({str(dark).lower()});"
-                ))
+        self.custom_color.visible = self.appearance.value == "自定义"
+        self.update_appearance()
+
+    def change_custom_color(self, event):
+        for client in self.server.get_clients().values():
+            client._websock_connection.queue_message(viser._messages.RunJavascriptMessage(
+                source=f"window.XgoDuckPreferences.setCustomColor({json.dumps(event.target.value)});"
+            ))
+        if self.appearance.value == "自定义":
+            self.update_appearance()
+
+    def update_appearance(self):
+        dark = self.appearance.value in ("深色", "暗色")
+        if self.appearance.value == "自定义":
+            dark = sum(c * weight for c, weight in zip(self.custom_color.value, (0.2126, 0.7152, 0.0722))) / 255 < 0.42
+        # Save the specific palette before restoring the following native theme.
+        for client in self.server.get_clients().values():
+            client._websock_connection.queue_message(viser._messages.RunJavascriptMessage(
+                source=f"window.XgoDuckPreferences.setAppearance({json.dumps(self.appearance.value)});"
+            ))
         self.server.gui.configure_theme(
             control_layout="floating", control_width="large", dark_mode=dark,
             show_logo=False, show_share_button=False, brand_color=(50, 120, 239),
@@ -482,6 +513,24 @@ class BrowserEditor:
         self.style_grid(dark)
 
     def style_grid(self, dark):
+        if hasattr(self, "appearance") and self.appearance.value == "自定义":
+            color = self.custom_color.value
+            def mix(target, amount):
+                return tuple(round(c * (1 - amount) + target * amount) for c in color)
+            self.grid.cell_color = mix(210 if dark else 70, 0.45 if dark else 0.32)
+            self.grid.section_color = mix(235 if dark else 50, 0.55 if dark else 0.44)
+            self.grid.plane_color = mix(0 if dark else 255, 0.4)
+            self.grid.plane_opacity = 0.14 if dark else 0.28
+            return
+        palettes = {
+            "暗色": ((92, 98, 101), (125, 133, 138), (28, 31, 34), 0.14),
+            "橙色": ((208, 176, 136), (191, 137, 96), (248, 239, 224), 0.28),
+            "粉色": ((211, 177, 191), (193, 145, 165), (249, 233, 241), 0.28),
+        }
+        palette = palettes.get(self.appearance.value) if hasattr(self, "appearance") else None
+        if palette:
+            self.grid.cell_color, self.grid.section_color, self.grid.plane_color, self.grid.plane_opacity = palette
+            return
         self.grid.cell_color = (78, 112, 152) if dark else (189, 208, 228)
         self.grid.section_color = (102, 139, 181) if dark else (161, 187, 215)
         self.grid.plane_color = (30, 47, 68) if dark else (231, 240, 249)
@@ -489,6 +538,10 @@ class BrowserEditor:
 
     def change_loop(self, event):
         self.editor.set_loop(bool(event.target.value))
+
+    def change_balance(self, event):
+        self.editor.set_balance(bool(event.target.value))
+        self.editor.notice = "平衡控制已开启。" if self.editor.balance_enabled else "平衡控制已关闭。"
 
     def toggle_play(self, _):
         if self.editor.playing:

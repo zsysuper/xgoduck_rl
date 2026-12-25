@@ -6,11 +6,52 @@
   const dprs = [null, 0.5, 1, 1.5, 2];
   const bound = new WeakSet();
   let guiStore;
+  let guiViewer;
+  const restoredAppearance = new Set();
+  const appearances = ["浅色", "深色", "暗色", "橙色", "粉色", "自定义"];
+  const validColor = (value) => Array.isArray(value) && value.length === 3
+    && value.every((c) => Number.isInteger(c) && c >= 0 && c <= 255);
+  const darkPalette = (appearance) => appearance === "自定义"
+    ? customColor().reduce((luma, c, i) => luma + c * [0.2126, 0.7152, 0.0722][i], 0) / 255 < 0.42
+    : appearance === "深色" || appearance === "暗色";
   const frameLabels = new Set([
     "帧名称", "帧时间 (s)", "帧列表", "跳转到帧", "上一帧", "下一帧",
     "应用修改", "还原修改", "插入姿态", "复制帧", "删除帧", "撤销删除", "恢复站立",
   ]);
   const composing = new WeakSet();
+  const sizedTabs = new WeakSet();
+  function labelColorControl() {
+    document.querySelectorAll('.mantine-ColorInput-input').forEach((input) => {
+      const label = input.closest('.mantine-Flex-root')?.querySelector('label');
+      if (label?.textContent === '自定义颜色') {
+        input.id = label.htmlFor;
+        input.setAttribute('aria-label', '自定义颜色');
+      }
+    });
+  }
+  function stabilizeTabs() {
+    document.querySelectorAll('.mantine-Tabs-root').forEach((tabs) => {
+      if (!tabs.closest('[data-testid="floating-panel"]:has(#motion-editor-style)')
+          || sizedTabs.has(tabs)) return;
+      sizedTabs.add(tabs);
+      const panels = Array.from(tabs.querySelectorAll(':scope > .mantine-Tabs-panel'));
+      let tallest = 0;
+      const measure = () => {
+        // Keep the largest visited content height. Shorter tabs then retain the
+        // same scroll range; switching cannot clamp scrollTop and move the view.
+        const height = Math.ceil(Math.max(0, ...panels.map((panel) => panel.getBoundingClientRect().height)));
+        if (height <= tallest) return;
+        tallest = height;
+        tabs.style.setProperty('--editor-tab-height', `${height}px`);
+      };
+      const observer = new ResizeObserver(() => {
+        if (!tabs.isConnected) { observer.disconnect(); return; }
+        measure();
+      });
+      panels.forEach((panel) => observer.observe(panel));
+      measure();
+    });
+  }
   function frameForm(target) {
     if (!(target instanceof Element)) return null;
     const form = target.closest("form");
@@ -76,10 +117,35 @@
       if (typeof value[name] === "boolean") result[name] = value[name];
     }
     if (Object.hasOwn(value, "fixedDpr") && dprs.includes(value.fixedDpr)) result.fixedDpr = value.fixedDpr;
+    if (appearances.includes(value.appearance)) result.appearance = value.appearance;
+    if (validColor(value.custom_color)) result.custom_color = value.custom_color;
     return result;
   }
   let saved = {};
   try { saved = validate(JSON.parse(localStorage.getItem(key))); } catch { /* Storage may be disabled. */ }
+  function palette() {
+    return saved.appearance || (saved.dark_mode === false ? "浅色" : "深色");
+  }
+  function customColor() { return saved.custom_color || [143, 177, 212]; }
+  function applyPalette(appearance) {
+    const color = '#' + customColor().map((c) => c.toString(16).padStart(2, '0')).join('');
+    document.documentElement.dataset.editorCustomColor = color;
+    document.documentElement.style.setProperty('--editor-custom-color', color);
+    document.documentElement.dataset.editorAppearance = appearance;
+  }
+  applyPalette(palette());
+  function restoreAppearanceControl() {
+    if (!guiViewer || !document.querySelector('#motion-editor-ready')) return;
+    for (const [uuid, config] of Object.entries(guiViewer.useGuiConfig.getAll())) {
+      const label = config?.props?.label;
+      if (!["外观", "自定义颜色"].includes(label) || restoredAppearance.has(uuid)) continue;
+      restoredAppearance.add(uuid);
+      const value = label === "外观" ? palette() : customColor();
+      if (JSON.stringify(config.value) === JSON.stringify(value)) continue;
+      guiViewer.guiActions.updateGuiProps(uuid, { value });
+      guiViewer.mutable.current.sendMessage({ type: "GuiUpdateMessage", uuid, updates: { value } });
+    }
+  }
   function save(value) {
     const next = { ...saved, ...validate(value) };
     if (JSON.stringify(next) === JSON.stringify(saved)) return;
@@ -127,15 +193,23 @@
   new MutationObserver(() => {
     if (scheduled) return;
     scheduled = true;
-    requestAnimationFrame(() => { scheduled = false; attachHeightGrip(); decorateFrameControls(); });
+    requestAnimationFrame(() => {
+      scheduled = false; attachHeightGrip(); decorateFrameControls(); labelColorControl(); stabilizeTabs(); restoreAppearanceControl();
+    });
   }).observe(document.documentElement, { childList: true, subtree: true });
   window.XgoDuckPreferences = {
     sendGuiMessage(viewer, message, fallback) {
       const label = viewer.useGuiConfig.get(message.uuid)?.props?.label;
+      if (label === "外观" && appearances.includes(message.updates?.value)) {
+        window.XgoDuckPreferences.setAppearance(message.updates.value);
+      }
+      if (label === "自定义颜色" && validColor(message.updates?.value)) {
+        window.XgoDuckPreferences.setCustomColor(message.updates.value);
+      }
       // The native shared throttle retains only one pending message. Frame
       // fields and commands must arrive in order, including the final keystroke.
       if (message.type === "GuiFormSubmitMessage" || message.type === "GuiFormDirtyMessage"
-          || frameLabels.has(label)) {
+          || frameLabels.has(label) || label === "外观" || label === "自定义颜色") {
         viewer.mutable.current.sendMessage(message);
       } else {
         fallback(message);
@@ -153,15 +227,25 @@
       store.subscribe(() => save(store.get()));
       return store;
     },
-    bindGuiStore(store) {
+    bindGuiStore(store, viewer) {
       guiStore = store;
+      guiViewer = viewer;
+      queueMicrotask(restoreAppearanceControl);
       if (bound.has(store)) return;
       bound.add(store);
       let previous = store.get().theme;
       store.subscribe(() => {
+        // addGui publishes the GUI order before the keyed config. Restore after
+        // that update completes, even if its DOM was already rendered earlier.
+        queueMicrotask(restoreAppearanceControl);
         const theme = store.get().theme;
         if (theme === previous) return;
         previous = theme;
+        if (theme.dark_mode !== darkPalette(palette())) {
+          const appearance = theme.dark_mode ? "深色" : "浅色";
+          save({ appearance });
+          applyPalette(appearance);
+        }
         save({ dark_mode: theme.dark_mode, show_logo: theme.show_logo });
       });
     },
@@ -170,6 +254,7 @@
       for (const name of ["dark_mode", "show_logo"]) {
         if (Object.hasOwn(saved, name)) restored[name] = saved[name];
       }
+      if (saved.appearance) restored.dark_mode = darkPalette(saved.appearance);
       if (new URLSearchParams(location.search).has("hideViserLogo")) restored.show_logo = false;
       return restored;
     },
@@ -177,6 +262,18 @@
       save({ dark_mode: dark });
       // Client and broadcast queues may arrive in either order.
       if (guiStore) guiStore.set({ theme: { ...guiStore.get().theme, dark_mode: dark } });
+    },
+    setAppearance(appearance) {
+      if (!appearances.includes(appearance)) return;
+      save({ appearance, dark_mode: darkPalette(appearance) });
+      applyPalette(appearance);
+      this.setTheme(darkPalette(appearance));
+    },
+    setCustomColor(value) {
+      if (!validColor(value)) return;
+      save({ custom_color: value });
+      applyPalette(palette());
+      if (palette() === "自定义") this.setTheme(darkPalette("自定义"));
     },
   };
 })();

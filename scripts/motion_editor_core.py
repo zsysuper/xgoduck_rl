@@ -12,6 +12,8 @@ import tempfile
 import mujoco
 import numpy as np
 
+from motion_balance import MotionBalance
+
 
 DEFAULT_XML = Path(__file__).resolve().parents[1] / "src/mjlab_microduck/robot/xgoduck/scene_walk.xml"
 METHODS = ("linear", "cubic", "quintic")
@@ -235,6 +237,8 @@ class MotionEditor:
         self.playing = False
         self.physics = True
         self.loop = True
+        self.balance_enabled = True
+        self.balance = MotionBalance(self.model, self.joint_ids, self.names)
         self.dirty = True
         self.notice = "转头示例已加载。"
         self.target = self.home.copy()
@@ -264,6 +268,7 @@ class MotionEditor:
         self.data.ctrl[:] = angles
         self.target = angles.copy()
         mujoco.mj_forward(self.model, self.data)
+        self.balance.reset(self.data, angles)
 
     def seek(self, t: float):
         t = finite_number(t, "进度")
@@ -401,6 +406,11 @@ class MotionEditor:
         self.physics = value
         self.seek(self.cursor)
 
+    def set_balance(self, value: bool):
+        self.ensure_editable()
+        self.balance_enabled = value
+        self.seek(self.cursor)
+
     def set_loop(self, value: bool):
         self.loop = value
         self.cursor = min(self.cursor, self.duration)
@@ -426,8 +436,14 @@ class MotionEditor:
             self._remainder -= dt
             at_end = not self.loop and self.cursor >= duration - 1e-9
             if self.physics:
-                self.data.ctrl[:] = self.sample_target(self.cursor)
-                self.target = self.data.ctrl.copy()
+                self.target = self.sample_target(self.cursor)
+                try:
+                    self.data.ctrl[:] = (self.balance.control(self.data, self.target)
+                                         if self.balance_enabled else self.target)
+                except (ValueError, np.linalg.LinAlgError) as exc:
+                    self.playing = False
+                    self.notice = str(exc)
+                    break
                 mujoco.mj_step(self.model, self.data)
             self.cursor = ((self.cursor + dt) % duration if self.loop
                            else min(self.cursor + dt, duration))
