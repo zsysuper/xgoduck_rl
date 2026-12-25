@@ -758,6 +758,42 @@ body:has(#motion-editor-style) [data-editor-glass][data-glass-ready] {
 body:has(#motion-editor-style) [data-editor-glass="panel"][data-glass-ready]::before {
   content: none;
 }
+/* Scrolling moves clipped canvases between compositor tiles. Keep a complete
+   CSS glass face visible until the live snapshots have caught up. */
+body:has(#motion-editor-style) [data-editor-scrolling][data-glass-host] > canvas,
+body:has(#motion-editor-style) [data-editor-scrolling] [data-glass-host] > canvas {
+  visibility: hidden !important;
+}
+body:has(#motion-editor-style) [data-editor-scrolling][data-editor-glass="panel"] {
+  background: var(--editor-glass) !important;
+  border-color: var(--editor-control-border) !important;
+  box-shadow: var(--editor-control-shine) !important;
+}
+body:has(#motion-editor-style) [data-editor-scrolling] [data-editor-glass="group"] {
+  background: var(--editor-module) !important;
+  border-color: var(--editor-control-border) !important;
+  box-shadow: var(--editor-control-shine) !important;
+}
+body:has(#motion-editor-style) [data-editor-scrolling] :is([data-editor-glass="button"], [data-editor-glass="select"], [data-editor-glass="input"], [data-editor-glass="checkbox"]),
+body:has(#motion-editor-style) [data-editor-scrolling] .editor-tabbar [role="tablist"] {
+  background: var(--editor-control) !important;
+  border-color: var(--editor-control-border) !important;
+  box-shadow: var(--editor-control-shine), inset 0 0 0 1px var(--editor-control-border) !important;
+}
+body:has(#motion-editor-style) [data-editor-scrolling] [data-editor-glass="button"] { transition: none; }
+body:has(#motion-editor-style) [data-editor-scrolling] [data-editor-glass="button"][aria-pressed="true"],
+body:has(#motion-editor-style) [data-editor-scrolling] [data-editor-glass="checkbox"]:has(input:checked) {
+  background: var(--editor-blue) !important;
+}
+body:has(#motion-editor-style) [data-editor-scrolling] div:has(> #editor-transport-marker) + div [data-editor-glass="button"] {
+  background: linear-gradient(160deg, color-mix(in srgb, var(--editor-blue) 86%, white), var(--editor-blue)) !important;
+}
+body:has(#motion-editor-style) [data-editor-scrolling] :is([data-editor-glass="thumb"], [data-editor-glass="switch"]) {
+  background: white !important;
+  border-color: var(--editor-control-border) !important;
+  box-shadow: 0 2px 5px rgba(46,76,115,.18) !important;
+}
+body:has(#motion-editor-style) [data-editor-scrolling] .editor-tabbar [data-glass-highlight] { opacity: 1 !important; }
 @media (prefers-reduced-motion: reduce) {
   body:has(#motion-editor-style) [data-editor-glass] { transition: none !important; }
   body:has(#motion-editor-style) [data-editor-glass="checkbox"] svg { animation: none !important; }

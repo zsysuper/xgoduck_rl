@@ -237,6 +237,9 @@ function start() {
   let previousPalette: string | undefined;
   let previousColor: string | undefined;
   let scheduled = false;
+  let scrollingPanel: HTMLElement | null = null;
+  let scrollRestTimer = 0;
+  let scrollRestFrame = 0;
   const menuOwners = new WeakMap<HTMLElement, HTMLElement>();
   const selectMenus = new WeakMap<HTMLElement, HTMLElement>();
   let lastSelect: HTMLElement | null = null;
@@ -338,6 +341,31 @@ function start() {
     scheduled = true;
     requestAnimationFrame(sync);
   }
+  function scrollSurface(event: Event) {
+    const viewport = event.target instanceof Element ? event.target.closest('.mantine-ScrollArea-viewport') : null;
+    if (!viewport?.querySelector('#motion-editor-style')) return;
+    const panel = viewport.closest<HTMLElement>(`${PANEL}, .mantine-Paper-root:has(#motion-editor-style):not([data-with-border])`);
+    if (!panel) return;
+    if (scrollingPanel && scrollingPanel !== panel) delete scrollingPanel.dataset.editorScrolling;
+    scrollingPanel = panel;
+    if (!panel.hasAttribute('data-editor-scrolling')) panel.dataset.editorScrolling = '';
+    clearTimeout(scrollRestTimer);
+    cancelAnimationFrame(scrollRestFrame);
+    // Wheel/touch set the stable surface before the compositor moves the
+    // content; scroll also covers the scrollbar and keyboard navigation.
+    scrollRestTimer = window.setTimeout(() => {
+      scrollRestFrame = requestAnimationFrame(() => {
+        scrollRestFrame = requestAnimationFrame(() => {
+          delete panel.dataset.editorScrolling;
+          scrollingPanel = null;
+          // Refresh snapshots after restoring the live surfaces. Use the
+          // engine's existing notification without changing native theme state.
+          const theme = mount.dataset.theme;
+          if (theme !== undefined) { delete mount.dataset.theme; mount.dataset.theme = theme; }
+        });
+      });
+    }, 120);
+  }
   const observer = new MutationObserver((records) => {
     // The popup engine writes its reveal progress each frame. Those writes
     // do not change native state and must not scan/re-render the whole editor.
@@ -351,6 +379,9 @@ function start() {
     attributeFilter: ['disabled', 'aria-disabled', 'aria-pressed', 'aria-selected', 'data-expanded', 'style'] });
   document.addEventListener('focusin', schedule);
   document.addEventListener('change', schedule);
+  document.addEventListener('wheel', scrollSurface, { passive: true, capture: true });
+  document.addEventListener('touchmove', scrollSurface, { passive: true, capture: true });
+  document.addEventListener('scroll', scrollSurface, { passive: true, capture: true });
   const trackSelect = (event: PointerEvent) => {
     lastSelect = event.target instanceof Element ? event.target.closest<HTMLElement>('.mantine-Select-wrapper') : null;
   };
@@ -363,6 +394,12 @@ function start() {
     themeObserver.disconnect();
     document.removeEventListener('focusin', schedule);
     document.removeEventListener('change', schedule);
+    document.removeEventListener('wheel', scrollSurface, { capture: true });
+    document.removeEventListener('touchmove', scrollSurface, { capture: true });
+    document.removeEventListener('scroll', scrollSurface, { capture: true });
+    clearTimeout(scrollRestTimer);
+    cancelAnimationFrame(scrollRestFrame);
+    if (scrollingPanel) delete scrollingPanel.dataset.editorScrolling;
     document.removeEventListener('pointerdown', trackSelect, true);
     root.unmount();
     mount.remove();
