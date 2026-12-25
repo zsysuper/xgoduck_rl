@@ -213,6 +213,16 @@ const NativeGlass = memo(function NativeGlass({ surface, dark, palette, customCo
   );
 });
 
+const SyncTheme = memo(function SyncTheme({ host, dark, palette, customColor }: { host: HTMLElement; dark: boolean; palette: string; customColor: string }) {
+  useEffect(() => {
+    // Notify the upstream engine after React commits the new optics. It
+    // observes data-theme, not Viser's attributes, to reread every canvas.
+    const theme = `${palette}/${dark ? 'dark' : 'light'}/${customColor}`;
+    if (host.dataset.theme !== theme) host.dataset.theme = theme;
+  }, [host, dark, palette, customColor]);
+  return null;
+});
+
 function start() {
   // This root owns only portals; it never reconciles Viser's children.
   const mount = document.createElement('div');
@@ -316,10 +326,12 @@ function start() {
     previousDark = dark;
     previousPalette = palette;
     previousColor = customColor;
-    root.render(surfaces.map((surface) => surface.kind === 'select' && surface.host.matches('.mantine-Select-wrapper')
+    root.render(<>{surfaces.map((surface) => surface.kind === 'select' && surface.host.matches('.mantine-Select-wrapper')
       ? <NativeSelect key={surface.id} surface={surface} />
       : surface.kind === 'tabs' ? <NativeTabs key={surface.id} surface={surface} />
-      : <NativeGlass key={surface.id} surface={surface} dark={dark} palette={palette} customColor={customColor} />));
+      : <NativeGlass key={surface.id} surface={surface} dark={dark} palette={palette} customColor={customColor} />)}
+      <SyncTheme host={mount} dark={dark} palette={palette} customColor={customColor} />
+    </>);
   }
   function schedule() {
     if (scheduled) return;
