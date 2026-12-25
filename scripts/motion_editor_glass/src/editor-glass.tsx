@@ -20,7 +20,9 @@ type Surface = { host: HTMLElement; kind: Kind; id: number; selected: boolean; d
 const PANEL = '[data-testid="floating-panel"]:has(#motion-editor-style)';
 
 function trackPanelPosition(panel: HTMLElement) {
-  const position = () => `${panel.style.left}/${panel.style.right}/${panel.style.top}/${panel.style.bottom}`;
+  // Viser uses a compositor translation while the pointer is held, then
+  // commits the same position to left/top on release.
+  const position = () => `${panel.style.left}/${panel.style.right}/${panel.style.top}/${panel.style.bottom}/${panel.style.transform}`;
   let previous = position();
   const observer = new MutationObserver(() => {
     const next = position();
