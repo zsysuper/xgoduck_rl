@@ -26,9 +26,11 @@ from motion_editor_core import (
     read_motion,
     save_motion,
 )
+from motion_training_export import MAX_SAMPLES, default_root_height, export_training_npz
 
 
 INTERPOLATIONS = {"五次平滑": "quintic", "三次平滑": "cubic", "线性": "linear"}
+CONTACT_MODES = {"自动": None, "支撑": 1, "离地": 0}
 REPO_ROOT = Path(__file__).resolve().parents[1]
 ROBOT_ROOT = REPO_ROOT / "src/mjlab_microduck/robot"
 JOINT_LABELS = {
@@ -51,6 +53,8 @@ class BrowserEditor:
         self.joint_controls = []
         self._details_frame = None
         self._frame_error = ""
+        self._export_motion = None
+        self._export_frames = (None, None)
         self.view_path = editor.xml
         self.view_model, self.view_data = editor.model, editor.data
         self.observation_only = False
@@ -179,6 +183,16 @@ class BrowserEditor:
                                    self.apply_button, self.cancel_button, self.add_button,
                                    self.duplicate_button, self.delete_button, self.undo_button,
                                    self.stand_button]
+            with gui.add_folder("训练接触标注", expand_by_default=False):
+                self.contact_controls = []
+                for foot, label in enumerate(("左脚接触", "右脚接触")):
+                    control = gui.add_dropdown(
+                        label, tuple(CONTACT_MODES), initial_value="自动",
+                        hint="作用于当前帧到下一帧；自动模式按导出时的脚底高度判断。",
+                    )
+                    control.on_update(self.guard(functools.partial(self.change_contact, foot)))
+                    self.contact_controls.append(control)
+                    self.edit_controls.append(control)
             groups = (("头颈", "head", ("neck_pitch", "head_pitch", "head_yaw", "head_roll")),
                       ("左腿", "left", tuple(n for n in e.names if n.startswith("left_"))),
                       ("右腿", "right", tuple(n for n in e.names if n.startswith("right_"))))
@@ -210,6 +224,25 @@ class BrowserEditor:
             self.upload.on_upload(self.guard(self.upload_file))
             self.file_controls = [self.filename, self.save_button, self.download, self.files,
                                   self.load_button, self.refresh_button, self.upload]
+            with gui.add_folder("训练 NPZ", expand_by_default=True):
+                self.export_start = gui.add_dropdown("循环起始帧", self.frame_options())
+                self.export_end = gui.add_dropdown("循环结束帧", self.frame_options(),
+                                                   initial_value=self.frame_options()[-1])
+                for side, control in enumerate((self.export_start, self.export_end)):
+                    control.on_update(self.guard(functools.partial(self.change_export_frame, side)))
+                self.export_speed = gui.add_number("目标速度 (m/s)", initial_value=0.5, step=0.01)
+                self.export_height = gui.add_number(
+                    "机身高度 (m)", initial_value=default_root_height(e), step=0.001)
+                self.export_samples = gui.add_number("每周期采样帧数", initial_value=60,
+                                                     min=4, max=MAX_SAMPLES, step=1)
+                self.export_threshold = gui.add_number("接触阈值 (mm)", initial_value=3.0,
+                                                       min=0.0, step=0.5)
+                self.export_button = gui.add_button("导出训练 NPZ", icon="download")
+                self.export_button.on_click(self.guard(self.export_training_file))
+                self.export_feedback = gui.add_html("")
+                self.file_controls += [self.export_start, self.export_end, self.export_speed,
+                                       self.export_height, self.export_samples,
+                                       self.export_threshold, self.export_button]
             self.refresh_files(None)
         with tabs.add_tab("设置"):
             self.appearance = gui.add_dropdown("外观", ("浅色", "深色", "暗色", "橙色", "粉色", "自定义"), initial_value="深色")
@@ -325,6 +358,7 @@ class BrowserEditor:
                         "add_frame", "duplicate_frame", "change_method", "change_mode",
                         "toggle_play", "restart_action", "scrub_action", "restore_stand",
                         "save_file", "download_file", "undo_delete_frame",
+                        "change_contact", "change_export_frame", "export_training_file",
                     }:
                         self.commit_frame_details()
                     function(event)
@@ -418,6 +452,10 @@ class BrowserEditor:
                 value = float(np.clip(round(float(np.degrees(f.angles[i])), 4), lo, hi))
                 slider.min, slider.max = float(lo), float(hi)
                 slider.value = value
+            for foot, control in enumerate(self.contact_controls):
+                control.value = next(label for label, value in CONTACT_MODES.items()
+                                     if value == f.contacts[foot])
+            self.sync_export_controls(opts)
             for control in self.edit_controls:
                 control.disabled = self.observation_only or e.playing
             for control in (self.mode, self.transport, self.restart, self.loop, *self.file_controls):
@@ -430,7 +468,57 @@ class BrowserEditor:
             self.undo_button.disabled = self.observation_only or e.playing or not e.can_undo_delete
             self.add_button.disabled = self.observation_only or e.playing or len(opts) >= MAX_FRAMES
             self.duplicate_button.disabled = self.add_button.disabled
+            self.export_button.disabled = self.observation_only or len(opts) < 2
             self.update_status()
+
+    def sync_export_controls(self, options):
+        e = self.editor
+        if self._export_motion is not e.motion:
+            self._export_motion = e.motion
+            self._export_frames = (e.motion.frames[0], e.motion.frames[-1])
+            self.export_height.value = default_root_height(e)
+            self.export_feedback.content = ""
+        selected = []
+        for side, control in enumerate((self.export_start, self.export_end)):
+            frame = self._export_frames[side]
+            index = next((i for i, current in enumerate(e.motion.frames) if current is frame),
+                         0 if side == 0 else len(options) - 1)
+            if control.options != options:
+                control.options = options
+            control.value = options[index]
+            selected.append(e.motion.frames[index])
+        self._export_frames = tuple(selected)
+
+    def change_export_frame(self, side, event):
+        frames = list(self._export_frames)
+        frames[side] = self.editor.motion.frames[self.frame_options().index(event.target.value)]
+        self._export_frames = tuple(frames)
+
+    def change_contact(self, foot, event):
+        self.editor.set_contact(foot, CONTACT_MODES[event.target.value])
+
+    def export_training_file(self, event):
+        try:
+            filename = action_path(self.directory, self.file_name).stem + "_reference.npz"
+            options = self.frame_options()
+            result = export_training_npz(
+                self.editor,
+                start_frame=options.index(self.export_start.value),
+                end_frame=options.index(self.export_end.value),
+                speed=self.export_speed.value, root_height=self.export_height.value,
+                samples=self.export_samples.value,
+                contact_threshold=self.export_threshold.value / 1000,
+            )
+            event.client.send_file_download(filename, result.content, save_immediately=True)
+        except (ValueError, OSError) as exc:
+            self.export_feedback.content = (
+                f'<p class="editor-export-feedback" role="alert">{html.escape(str(exc))}</p>')
+            raise
+        summary = (f"已导出 {filename} · 周期 {result.period:.3f} s · {result.samples} 帧/档"
+                   f" · 左/右脚支撑 {result.support_counts[0]}/{result.support_counts[1]} 帧"
+                   f" · 最低脚底 {result.min_sole_height * 1000:.1f} mm")
+        self.export_feedback.content = f'<p class="editor-export-feedback">{html.escape(summary)}</p>'
+        self.editor.notice = summary
 
     def update_status(self):
         e = self.editor

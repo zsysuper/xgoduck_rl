@@ -39,6 +39,7 @@ class Keyframe:
     name: str
     time: float
     angles: np.ndarray
+    contacts: tuple[int | None, int | None] = (None, None)
 
 
 @dataclass
@@ -89,7 +90,8 @@ class Motion:
         return (json.dumps({
             "version": 1, "unit": "rad", "joint_names": list(self.joint_names),
             "interpolation": self.interpolation,
-            "frames": [{"name": f.name, "time": f.time, "angles": f.angles.tolist()}
+            "frames": [{"name": f.name, "time": f.time, "angles": f.angles.tolist(),
+                        **({"contacts": list(f.contacts)} if any(c is not None for c in f.contacts) else {})}
                        for f in self.frames],
         }, ensure_ascii=False, indent=2, allow_nan=False) + "\n").encode("utf-8")
 
@@ -136,7 +138,12 @@ class Motion:
             if outside.any():
                 j = int(np.flatnonzero(outside)[0])
                 raise ValueError(f"关键帧{i}的 {names[j]} 超出关节限位。")
-            frames.append(Keyframe(label.strip(), t, angles))
+            contacts = row.get("contacts", [None, None])
+            if (not isinstance(contacts, list) or len(contacts) != 2
+                    or any(c is not None and (type(c) is not int or c not in (0, 1))
+                           for c in contacts)):
+                raise ValueError(f"关键帧{i}的 contacts 必须为左右脚的 null、0 或 1。")
+            frames.append(Keyframe(label.strip(), t, angles, tuple(contacts)))
         return cls(names, frames, method)
 
 
@@ -295,6 +302,16 @@ class MotionEditor:
         self.dirty = True
         self.seek(self.motion.frames[self.selected].time)
 
+    def set_contact(self, foot: int, value: int | None):
+        self.ensure_editable()
+        if foot not in (0, 1) or (value is not None and (type(value) is not int or value not in (0, 1))):
+            raise ValueError("接触标注必须为自动、支撑或离地。")
+        frame = self.motion.frames[self.selected]
+        contacts = list(frame.contacts)
+        contacts[foot] = value
+        frame.contacts = tuple(contacts)
+        self.dirty = True
+
     def rename(self, name: str):
         self.set_frame_details(name, self.motion.frames[self.selected].time)
 
@@ -353,7 +370,8 @@ class MotionEditor:
             suffix = f" {number}"
             name = base_name[:80 - len(suffix)] + suffix
             number += 1
-        frames.insert(index, Keyframe(name, t, angles))
+        contacts = frames[i].contacts if duplicate else (None, None)
+        frames.insert(index, Keyframe(name, t, angles, contacts))
         self._deleted_frame = None
         self.dirty = True
         self.select(index)

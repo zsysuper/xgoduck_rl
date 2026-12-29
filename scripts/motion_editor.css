@@ -535,6 +535,7 @@ html[data-mantine-color-scheme="dark"] .editor-symbol { color: #c2e2ff; }
 .editor-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: repeat(2, 18px); gap: 0 8px; margin-top: 4px; font-variant-numeric: tabular-nums; }
 .editor-metrics span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .editor-scene-summary { margin: 10px; font-size: 11px; line-height: 1.7; color: var(--editor-muted); overflow-wrap: anywhere; }
+.editor-export-feedback { margin: 12px 10px; font-size: 12px; line-height: 1.7; overflow-wrap: anywhere; }
 body:has(#motion-editor-style) .mantine-Text-root { line-height: 1.5; }
 body:has(#motion-editor-style) .mantine-Button-root:focus-visible,
 body:has(#motion-editor-style) .mantine-Tabs-tab:focus-visible { outline: 2px solid var(--editor-blue); outline-offset: 2px; }
