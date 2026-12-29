@@ -472,6 +472,8 @@ uv run python scripts/walk_lesson.py train \
 
 tensor 是按形状排列的一组数字。`[1024,61]` 可以看成 1024 行、每行 61 个数：一行属于一个环境。共享 Actor 一次读入整张表，输出 `[1024,14]`；每行输出仍送回该行对应的鸭子。
 
+**本节的61/76维对应普通行走任务。**独立快速跑步任务重新组织了任务信息与Critic额外观测，当前使用67/79维；逐项对比见[跑步教程第6.2节](../artifacts/xgoduck_fast_run_delivery/README.md#observation-dimensions)。不能混用两类任务的模型输入。
+
 Actor 的 61 个输入按下面顺序拼接：
 
 | 观测项 | 维数 | 网络获得的线索 |

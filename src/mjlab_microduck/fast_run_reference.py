@@ -11,8 +11,27 @@ import numpy as np
 REFERENCE_PATH = Path(__file__).resolve().parents[2] / "motions/xgoduck_fast_run_reference.npz"
 PERIOD = 0.40
 RESIDUAL_SCALE = 0.45
-OBSERVATION_SIZE = 65
+OBSERVATION_SIZE = 67
+OBSERVATION_PROTOCOL_VERSION = 2
 REFERENCE_OBSERVATION_SLICE = slice(48, 62)
+
+
+def quaternion_heading(quaternion):
+    """World heading from a MuJoCo wxyz quaternion."""
+    w, x, y, z = np.asarray(quaternion)
+    return float(np.arctan2(2*(w*z+x*y), 1-2*(y*y+z*z)))
+
+
+def heading_error(target, current):
+    """Signed shortest turn from the current heading back to the start heading."""
+    return float(np.arctan2(np.sin(target-current), np.cos(target-current)))
+
+
+def velocity_in_heading_frame(velocity_w, heading):
+    """Rotate world velocity into the horizontal frame fixed at episode start."""
+    x, y, z = np.asarray(velocity_w)
+    c, s = np.cos(heading), np.sin(heading)
+    return np.array([c*x+s*y, -s*x+c*y, z])
 
 
 @dataclass
@@ -71,12 +90,13 @@ class FastRunReference:
         return interpolate(self.positions), interpolate(self.feet), interpolate(self.contacts)
 
     def observation(self, *, angular_velocity, gravity, joint_position,
-                    joint_velocity, last_action, reference, phase, speed):
+                    joint_velocity, last_action, reference, phase, speed, heading_error):
         values = np.concatenate((np.asarray(angular_velocity)*.25, gravity,
                                  np.asarray(joint_position)-self.home,
                                  np.asarray(joint_velocity)*.05, last_action,
                                  np.asarray(reference)-self.home,
-                                 (np.sin(2*np.pi*phase), np.cos(2*np.pi*phase), speed)))
+                                 (np.sin(2*np.pi*phase), np.cos(2*np.pi*phase), speed,
+                                  np.sin(heading_error), np.cos(heading_error))))
         if values.shape != (OBSERVATION_SIZE,) or not np.isfinite(values).all():
             raise ValueError("Invalid fast-run policy observation")
         return np.clip(values, -10, 10).astype(np.float32)

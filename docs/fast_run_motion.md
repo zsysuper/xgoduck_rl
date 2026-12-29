@@ -1,6 +1,22 @@
 # 小鸭子快速跑步：实施与验收
 
-完整物料与最新逐步操作指南已集中在 [`artifacts/xgoduck_fast_run_delivery/README.md`](../artifacts/xgoduck_fast_run_delivery/README.md)，网页阅读版为同目录`guide.html`。该目录含独立项目副本、全部动作/训练/导出/验证数据、文件清单和ZIP。以下保留最初方案；当前验收状态以交付目录`status.json`为准。
+**最新动作修改：**脚的水平摆动已恢复原来的五次smooth：`smooth = 10*u**3-15*u**4+6*u**5`、`x = stride*(2*smooth-1)`；主目录与交付副本均重新生成6档×60相位NPZ、21帧cycle和92帧full。NPZ采样点及JSON关键帧之间仍用线性插值。本次没有重训，现成模型及其原配参考保持原样。
+
+**此前线性动作的 BAM 对照已完成，未通过，现已恢复smooth。**0.30/0.40/0.50 m/s、每档5个初态种子，两种参考各跑直接驱动和固定原ONNX两组，共60次。直接驱动全部在0.825–1.970秒因倾斜停止；固定原ONNX全部存活30秒，但线性参考的速度和偏航MAE更大，30次均未通过。
+
+| 目标速度（m/s） | 原smooth速度MAE（m/s） | 线性速度MAE（m/s） | 原smooth偏航MAE（rad/s） | 线性偏航MAE（rad/s） |
+| --- | --- | --- | --- | --- |
+| 0.30 | 0.0127 | 0.0207 | 0.1909 | 0.2434 |
+| 0.40 | 0.0161 | 0.0380 | 0.2200 | 0.2688 |
+| 0.50 | 0.0437 | 0.0813 | 0.2694 | 0.4328 |
+
+表中为固定原ONNX、每次取2–30秒完整50Hz控制步后，再对5次取平均。200Hz原始状态、初态配对、哈希与现有CPU runner基线核验见[回放报告](../artifacts/xgoduck_linear_bam_validation/report.html)。无托举、无外力，保留官方BAM摩擦、间隙和延迟；模型未重训，换参考组不能代表线性重训效果。现成ONNX继续配套原参考；密集关键帧预览仍可用linear连接。
+
+**已授权的当前改造：**偏航成本权重4；航向奖励权重2、尺度0.25rad。环境重置后记录起步朝向，速度重采样保持该朝向；前向/侧向速度奖励和验证转到起步方向坐标系。Actor在65:67新增`sin(start_heading-current_heading)`和`cos(start_heading-current_heading)`，维度67；Critic维度79，ONNX观测协议v2。使用显式warm-start迁移旧2999策略，重置优化器和迭代；物理参数、动作参考和Viser库保持原状。下面旧参数与结果作为历史记录。
+
+完整物料与最新逐步操作指南已集中在 [`artifacts/xgoduck_fast_run_delivery/README.md`](../artifacts/xgoduck_fast_run_delivery/README.md)，网页阅读版为同目录`guide.html`。该目录含独立项目副本、动作/训练/导出/验证数据和`manifest.json`文件清单。以下保留旧协议v1的最初方案与历史结果；当前改造、训练进度和验收状态以交付目录README及`manifest.json`中的`heading_revision`为准。
+
+**最新结果：**2048环境的1000轮航向训练已完成，最终检查点`20261228_144717_heading/model_999.pt`。每档2048环境、30秒GPU评估中，0.30m/s通过2046/2048，0.40与0.50m/s均未通过；ONNX的15次CPU回放全部存活30秒但均因偏航超标未通过。最终六件套、原始报告和回放保存在交付目录`project/artifacts/xgoduck_fast_run/heading_final/`，目前不能作为已通过0.50m/s直行验收的模型。
 
 **目标：**按用户最新要求，以2048个并行环境训练独立快速前进动作，目标速度提高到0.50 m/s；导出ONNX，并使用导出的模型验证连续运动。速度和实际脚部接触决定最终结论，不能用关键帧名称代替动态跑步证据。
 
@@ -51,6 +67,8 @@
 ## 验收
 
 最终测试指令0.30、0.40、0.50 m/s，每次连续30秒，前2秒为起步期。GPU每个速度至少32个扰动初始环境，至少90%通过；CPU用导出的ONNX、至少5个种子独立积分。通过要求：不摔倒，速度MAE≤0.05 m/s，侧向MAE≤0.05 m/s，偏航角速度MAE≤0.15 rad/s，每脚至少4次有效摆动，交替落地至少6次。摔倒后不拼接重置轨迹。记录净位移和双脚腾空时长；没有腾空时称为快速迈步。导出前后100组相同输入的目标角度差须小于1e-5 rad。最终以ONNX实际物理回放结果交付。
+
+**MAE（平均绝对误差）：**每次实际值减目标值，取绝对值后再平均，单位与被测量相同。速度目标0.50 m/s、实际0.40和0.60 m/s时，平均速度虽为0.50，MAE仍为0.10 m/s。侧向速度和偏航角速度的目标均为0；偏航MAE单位为rad/s，表示转动速度误差，不是航向角误差。公式、例子与统计范围见[教程第9.1节](../artifacts/xgoduck_fast_run_delivery/README.md#mae-explanation)。
 
 ## 执行记录
 
@@ -117,10 +135,10 @@ python scripts/play_fast_run_onnx.py --speeds .5 --seconds 10 --seeds 0 --gif ar
 ## 动作怎样从设计变成训练数据
 
 1. **载入机器人。**生成器读取`src/mjlab_microduck/robot/xgoduck/scene_walk.xml`及其网格，从STAND/home关键帧取得14关节home、限位、脚部位置和朝向。训练使用`XGODUCK_WALK_ROBOT_CFG`，含传动间隙轴；这与编辑器直接摆姿态的模型用途不同。
-2. **设计足端轨迹。**每个速度生成60相位样本。左腿局部相位`phase`，右腿为`(phase+0.5)%1`。支撑段占45%，摆动段占55%。脚部前后半幅`a=速度×0.40×0.45/2`，0.50 m/s时为22.5 mm。支撑段从前向后线性移动；摆动段用五次曲线`10u³-15u⁴+6u⁵`前摆，垂向用`25 mm×sin(πu)^1.5`抬脚。
+2. **设计足端轨迹。**每个速度生成60相位样本。左腿局部相位`phase`，右腿为`(phase+0.5)%1`。支撑段占45%，摆动段占55%。脚部前后半幅`stride = speed*PERIOD*duty/2`，0.50 m/s时为45 mm，总范围90 mm。支撑段用`x = stride*(1-2*local/duty)`从前向后移动；摆动段先算`u = (local-duty)/(1-duty)`，再算`smooth = 10*u**3-15*u**4+6*u**5`、`x = stride*(2*smooth-1)`前摆，`z = lift_height*math.sin(math.pi*u)**1.5`抬脚。水平轨迹已恢复五次smooth；密集采样后的回放仍用线性，起跑准备与收腿仍用五次到位过渡。逐项推导见[教程第2课](../artifacts/xgoduck_fast_run_delivery/README.md#run-design-principles)，与编辑器插值的区别见[第2.6节④](../artifacts/xgoduck_fast_run_delivery/README.md#smooth-selection)。
 3. **求关节角。**根高度设0.130 m，颈部相对home前倾6°；每腿优化hip_yaw、hip_roll、hip_pitch、knee、ankle五个关节。`least_squares`最小化`[120×位置误差, 旋转误差]`，关节边界收紧0.002 rad，最多150次函数评估；后续相位使用前一帧解作为初值。
 4. **保存参考。**`motions/xgoduck_fast_run_reference.npz`包含6个速度库，每库60帧。joint_pos为`[6,60,14]`，feet_pos_b为`[6,60,2,3]`，contacts为`[6,60,2]`，另有home、limits、joint_names、period、root_height和version。相位周期插值，速度在相邻库之间线性插值。
-5. **保存编辑器动作。**`xgoduck_fast_run_cycle.json`为0.50 m/s的31帧完整周期，首尾一致。`xgoduck_fast_run_full.json`为132帧、2.8秒：0–0.4秒起跑准备，0.4–2.0秒四周期，2.0–2.6秒收腿，2.8秒站立保持。它们用于检查姿态和编辑，不直接作为训练标签。
+5. **保存编辑器动作。**`xgoduck_fast_run_cycle.json`为0.50 m/s的21帧完整周期，首尾一致。`xgoduck_fast_run_full.json`为92帧、2.8秒：0–0.4秒起跑准备，0.4–2.0秒四周期，2.0–2.6秒收腿，2.8秒站立保持。预览跑步段间隔20 ms，写出前通过编辑器解析校验。它们用于检查姿态和编辑，不直接作为训练标签。
 6. **检查运动学。**采样11个速度、各121个相位，核对数值、限位和周期边界；逐脚网格检查最低脚底。报告见`reference_validation.json`，完整数值见`reference_samples.csv`，设计参数及关节顺序见`motion_design.json`。运动学通过不能证明舵机能准确跟随。
 
 ## PPO具体训练什么
@@ -169,4 +187,4 @@ CPU对齐过程曾发现并修正：BAM构造时`mj_setConst`恢复qpos0，需�
 | ONNX及六项运行文件、GPU/CPU验证报告、状态数据、回放GIF | 导出模型和独立运行证据 |
 | manifest.json | 逐文件大小与SHA256、验收状态、选定检查点 |
 
-本次交付的“可用”指上述MuJoCo+BAM仿真验收通过；本次没有连接实体机器人，真机部署仍需核对IMU轴向、关节编码器零位、固件控制周期及电压。训练中的候选ONNX保留在provisional/checkpoint600目录，不能冒充0.50 m/s最终模型。
+本次交付的“可用”指上述MuJoCo+BAM仿真验收通过；本次没有连接实体机器人，真机部署仍需核对IMU轴向、关节编码器零位、固件控制周期及电压。最终999候选及其ONNX保留在交付目录`heading_final/`，尚未通过0.50m/s直行验收。

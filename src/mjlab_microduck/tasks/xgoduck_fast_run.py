@@ -65,22 +65,50 @@ class FastRunCommand(CommandTerm):
         self.target = self.home.repeat(self.num_envs,1)
         self.target_feet = self.feet[0,0].repeat(self.num_envs,1,1)
         self.target_contact = torch.ones(self.num_envs,2,device=self.device)
-        self.metrics = {"speed_error":torch.zeros_like(self.phase)}
+        self.start_heading = torch.zeros_like(self.phase)
+        self._heading_reset_pending = torch.ones(self.num_envs,dtype=torch.bool,device=self.device)
+        self.metrics = {"speed_error":torch.zeros_like(self.phase),
+                        "heading_error":torch.zeros_like(self.phase)}
 
     @property
     def command(self):
         return self.target-self.home
 
     def _update_metrics(self):
-        self.metrics["speed_error"][:] = (self.robot.data.root_link_lin_vel_b[:,0]-self.target_speed).abs()
+        self.metrics["speed_error"][:] = (self.velocity_in_start_frame[:,0]-self.target_speed).abs()
+        self.metrics["heading_error"][:] = self.heading_error.abs()
+
+    @property
+    def heading(self):
+        w,x,y,z = self.robot.data.root_link_quat_w.unbind(dim=1)
+        return torch.atan2(2*(w*z+x*y),1-2*(y.square()+z.square()))
+
+    @property
+    def heading_error(self):
+        error = self.start_heading-self.heading
+        return torch.atan2(torch.sin(error),torch.cos(error))
+
+    @property
+    def velocity_in_start_frame(self):
+        velocity = self.robot.data.root_link_lin_vel_w
+        c,s = torch.cos(self.start_heading),torch.sin(self.start_heading)
+        return torch.stack((c*velocity[:,0]+s*velocity[:,1],
+                            -s*velocity[:,0]+c*velocity[:,1],velocity[:,2]),dim=1)
+
+    def reset(self,env_ids):
+        # reset events run before sim.forward(); capture the heading after forward.
+        self._heading_reset_pending[env_ids] = True
+        return super().reset(env_ids)
 
     def _resample_command(self, env_ids):
         progress = 1. if self.cfg.curriculum_steps <= 0 else min(1.,self._env.common_step_counter/self.cfg.curriculum_steps)
         maximum = self.cfg.speed_min + (self.cfg.speed_max-self.cfg.speed_min)*progress
         self.speed[env_ids] = torch.empty(len(env_ids),device=self.device).uniform_(self.cfg.speed_min,maximum)
-        self._update_command()
 
     def _update_command(self):
+        pending = self._heading_reset_pending
+        self.start_heading[pending] = self.heading[pending]
+        self._heading_reset_pending[:] = False
         elapsed = self._env.episode_length_buf*self._env.step_dt
         self.phase[:] = torch.remainder(elapsed/self.period,1.)
         ramp = torch.clamp(elapsed/self.cfg.startup_seconds,0.,1.)
@@ -151,7 +179,8 @@ def actor_observation(env):
     return torch.cat((term.robot.data.root_link_ang_vel_b*.25,term.robot.data.projected_gravity_b,
                       position-term.home,velocity*.05,env.action_manager.action,
                       term.target-term.home,torch.sin(angle)[:,None],torch.cos(angle)[:,None],
-                      term.target_speed[:,None]),dim=1).clamp(-10,10)
+                      term.target_speed[:,None],torch.sin(term.heading_error)[:,None],
+                      torch.cos(term.heading_error)[:,None]),dim=1).clamp(-10,10)
 
 
 def feet_position_b(term):
@@ -165,14 +194,14 @@ def critic_observation(env):
     term = command(env)
     robot = term.robot.data
     contact = env.scene["feet_ground_contact"].data.found
-    return torch.cat((actor_observation(env),robot.root_link_lin_vel_b,
+    return torch.cat((actor_observation(env),term.velocity_in_start_frame,
                       (robot.root_link_pos_w[:,2]-env.scene.env_origins[:,2])[:,None],
                       feet_position_b(term).flatten(1),(contact>0).float()),dim=1)
 
 
 def speed_reward(env):
     term = command(env)
-    velocity = term.robot.data.root_link_lin_vel_b
+    velocity = term.velocity_in_start_frame
     return torch.exp(-((velocity[:,0]-term.target_speed)/.12).square()
                      -(velocity[:,1]/.08).square())
 
@@ -224,6 +253,10 @@ def yaw_cost(env):
     return command(env).robot.data.root_link_ang_vel_b[:,2].square()
 
 
+def heading_reward(env):
+    return torch.exp(-(command(env).heading_error/.25).square())
+
+
 def make_fast_run_cfg(base,*,play=False,robust=False):
     cfg = deepcopy(base)
     cfg.commands = {"fast_run":FastRunCommandCfg(resampling_time_range=(10.,10.),
@@ -242,7 +275,8 @@ def make_fast_run_cfg(base,*,play=False,robust=False):
         "air_time":RewardTermCfg(func=air_time_reward,weight=.5),
         "torque":RewardTermCfg(func=torque_cost,weight=-.001),
         "action_change":RewardTermCfg(func=action_change_cost,weight=-.05),
-        "yaw":RewardTermCfg(func=yaw_cost,weight=-1.5),
+        "yaw":RewardTermCfg(func=yaw_cost,weight=-4.),
+        "heading":RewardTermCfg(func=heading_reward,weight=2.),
         "failure":RewardTermCfg(func=mdp.is_terminated,weight=-5.),
     }
     cfg.terminations = {

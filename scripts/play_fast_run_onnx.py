@@ -17,7 +17,10 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path[:0] = [str(ROOT / "src"), str(ROOT / "vendor/bam")]
 from bam.model import load_model
 from bam.mujoco import MujocoController
-from mjlab_microduck.fast_run_reference import FastRunReference
+from mjlab_microduck.fast_run_reference import (
+    FastRunReference, OBSERVATION_SIZE, OBSERVATION_PROTOCOL_VERSION,
+    quaternion_heading, heading_error, velocity_in_heading_frame,
+)
 
 
 def named(model, kind, name):
@@ -40,6 +43,9 @@ def rollout(policy, *, speed, seconds, seed, capture=False):
     session = ort.InferenceSession(str(policy), sess_options=options,
                                    providers=["CPUExecutionProvider"])
     metadata = session.get_modelmeta().custom_metadata_map
+    if (metadata.get("observation_protocol_version") != str(OBSERVATION_PROTOCOL_VERSION)
+            or session.get_inputs()[0].shape != [1,OBSERVATION_SIZE]):
+        raise ValueError("This runner requires the heading policy: protocol 2, observations [1,67]")
     assert json.loads(metadata["joint_names"]) == list(reference.names)
     assert hashlib.sha256((directory / "reference.npz").read_bytes()).hexdigest() == metadata["reference_sha256"]
     model = mujoco.MjModel.from_binary_path(str(directory / "scene.mjb"))
@@ -97,6 +103,8 @@ def rollout(policy, *, speed, seconds, seed, capture=False):
     controller.update()
     mujoco.mj_forward(model, data)
     controller.last_ts = -model.opt.timestep
+    start_heading = quaternion_heading(data.xquat[root])
+    start_position = data.xpos[root].copy()
     feet = [named(model, "geom", side + "_foot_collision").id for side in ("left", "right")]
     dt = float(metadata["control_dt"])
     assert abs(model.opt.timestep - float(metadata["physics_dt"])) < 1e-8
@@ -112,6 +120,7 @@ def rollout(policy, *, speed, seconds, seed, capture=False):
     flight_seconds = 0.
     maximum_tilt = 0.
     yaw_history = []
+    heading_errors = []
     trajectory = []
     states, observations, action_history, references, torques, velocities = [], [], [], [], [], []
     snapshots = []
@@ -128,7 +137,8 @@ def rollout(policy, *, speed, seconds, seed, capture=False):
                     gravity=rotation.T @ np.array([0., 0., -1.]),
                     joint_position=data.qpos[motor_q] + data.qpos[passive_q],
                     joint_velocity=data.qvel[motor_v] + data.qvel[passive_v],
-                    last_action=last_action, reference=target, phase=phase, speed=speed*ramp)
+                    last_action=last_action, reference=target, phase=phase, speed=speed*ramp,
+                    heading_error=heading_error(start_heading,quaternion_heading(data.xquat[root])))
         targets, action = session.run(None, {"observations": observation[None]})
         states.append(data.qpos.copy())
         velocities.append(data.qvel.copy())
@@ -152,6 +162,8 @@ def rollout(policy, *, speed, seconds, seed, capture=False):
         maximum_tilt = max(maximum_tilt, float(np.rad2deg(tilt)))
         mujoco.mj_objectVelocity(model, data, mujoco.mjtObj.mjOBJ_XBODY, root, velocity, 1)
         yaw_history.append(float(velocity[2]))
+        heading_errors.append(heading_error(start_heading,quaternion_heading(data.xquat[root])))
+        start_velocity = velocity_in_heading_frame(rotation @ velocity[3:],start_heading)
         contacts = np.zeros(2, dtype=bool)
         force = np.zeros(6)
         for contact_id in range(data.ncon):
@@ -168,7 +180,7 @@ def rollout(policy, *, speed, seconds, seed, capture=False):
             last_foot = foot
         air_duration = np.where(contacts, 0., air_duration + dt)
         flight_seconds += float(not contacts.any()) * dt
-        trajectory.append([elapsed+dt, *data.xpos[root], *velocity[3:], np.rad2deg(tilt), *contacts])
+        trajectory.append([elapsed+dt, *data.xpos[root], *start_velocity, np.rad2deg(tilt), *contacts])
         if capture and step % 3 == 0 and elapsed < 10.:
             snapshots.append(data.qpos.copy())
         if not np.isfinite(data.qpos).all() or not np.isfinite(data.qvel).all():
@@ -185,23 +197,31 @@ def rollout(policy, *, speed, seconds, seed, capture=False):
     speed_mae = float(np.abs(stable[:, 4]-speed).mean()) if len(stable) else float("inf")
     lateral_mae = float(np.abs(stable[:, 5]).mean()) if len(stable) else float("inf")
     yaw_mae = float(np.abs(np.asarray(yaw_history)[trace[:, 0] >= 2.]).mean()) if len(stable) else float("inf")
-    start = initial["qpos"][:2]
+    start = start_position[:2]
     finish = trace[-1, 1:3]
     displacement = float(np.linalg.norm(finish-start))
     result = {"speed_command_m_s": speed, "seed": seed, "duration_s": float(trace[-1, 0]),
+              "observation_protocol_version":OBSERVATION_PROTOCOL_VERSION,
+              "speed_frame":"episode_start_heading","start_heading_rad":start_heading,
               "survived": failed is None, "failure": failed, "mean_speed_m_s": mean_speed,
               "speed_mae_m_s": speed_mae if len(stable) else None,
               "lateral_mae_m_s": lateral_mae if len(stable) else None,
               "yaw_rate_mae_rad_s": yaw_mae if len(stable) else None,
+              "max_heading_error_degrees":float(np.rad2deg(np.max(np.abs(heading_errors)))),
               "maximum_tilt_degrees": maximum_tilt, "valid_swings": swings.tolist(),
               "alternations": alternations, "flight_seconds": flight_seconds,
               "displacement_x_m": float(trace[-1, 1]-trace[0, 1]),
               "net_displacement_m": displacement,
+              "displacement_along_start_m":float(velocity_in_heading_frame(
+                  np.r_[finish-start,0.],start_heading)[0]),
+              "displacement_across_start_m":float(velocity_in_heading_frame(
+                  np.r_[finish-start,0.],start_heading)[1]),
               "passed": bool(failed is None and speed_mae <= .05 and lateral_mae <= .05 and yaw_mae <= .15
                              and (swings >= 4).all() and alternations >= 6)}
     np.savez(directory / f"cpu_states_{speed:.2f}_{seed}.npz", qpos=states,
              qvel=velocities, torques=torques,
              observations=observations, actions=action_history, references=references,
+             start_heading=start_heading,heading_errors=heading_errors,
              physics_qpos=[p[0] for p in physics], physics_qvel=[p[1] for p in physics],
              physics_ctrl=[p[2] for p in physics], physics_friction=[p[3] for p in physics])
     return result, trace, snapshots, model

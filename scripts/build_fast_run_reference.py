@@ -16,7 +16,7 @@ from scipy.spatial.transform import Rotation
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 from mjlab_microduck.fast_run_reference import FastRunReference, PERIOD, REFERENCE_PATH
-from motion_editor_core import DEFAULT_XML, Keyframe, Motion, MotionEditor
+from motion_editor_core import DEFAULT_XML, MIN_INTERVAL, Keyframe, Motion, MotionEditor
 
 
 def generate(output: Path):
@@ -108,22 +108,32 @@ def generate(output: Path):
     },indent=2,ensure_ascii=False)+"\n")
     reference = FastRunReference.load()
     labels = ("左脚支撑 · 右脚前摆", "换右脚 · 短暂腾空", "右脚支撑 · 左脚前摆", "换左脚 · 短暂腾空")
-    cycle = Motion(editor.names,[Keyframe(labels[min(int((i/30)%1*4),3)],round(i*PERIOD/30,5),
-                    reference.sample(i/30,.50)[0]) for i in range(31)],"linear")
-    (ROOT/"motions/xgoduck_fast_run_cycle.json").write_bytes(cycle.to_bytes())
+    # Preview keyframes must obey the editor's minimum interval. The NPZ keeps
+    # its separate, denser 60-phase reference bank.
+    preview_steps = max(1, int(PERIOD / MIN_INTERVAL + 1e-9))
+    cycle = Motion(editor.names,[Keyframe(labels[min(int((i/preview_steps)%1*4),3)],
+                    round(i*PERIOD/preview_steps,5),
+                    reference.sample(i/preview_steps,.50)[0])
+                    for i in range(preview_steps+1)],"linear")
+    cycle_bytes = cycle.to_bytes()
+    Motion.from_bytes(cycle_bytes, editor.names, editor.limits)
+    (ROOT/"motions/xgoduck_fast_run_cycle.json").write_bytes(cycle_bytes)
     full = [Keyframe("站立起点",0.,home.copy())]
     start = cycle.frames[0].angles
     for i in range(1,5):
         u=i/4; s=10*u**3-15*u**4+6*u**5
         full.append(Keyframe("起跑准备",round(i*.1,5),home+s*(start-home)))
     for lap in range(4):
-        for i in range(1,31):
-            full.append(Keyframe(f"快速跑步{lap+1}圈",round(.4+lap*PERIOD+i*PERIOD/30,5),cycle.frames[i].angles.copy()))
+        for i in range(1,preview_steps+1):
+            full.append(Keyframe(f"快速跑步{lap+1}圈",
+                        round(.4+lap*PERIOD+i*PERIOD/preview_steps,5),cycle.frames[i].angles.copy()))
     for i in range(1,7):
         u=i/6; s=10*u**3-15*u**4+6*u**5
         full.append(Keyframe("减速收腿",round(.4+4*PERIOD+i*.1,5),start+s*(home-start)))
     full.append(Keyframe("站立保持",round(.4+4*PERIOD+.8,5),home.copy()))
-    (ROOT/"motions/xgoduck_fast_run_full.json").write_bytes(Motion(editor.names,full,"linear").to_bytes())
+    full_bytes = Motion(editor.names,full,"linear").to_bytes()
+    Motion.from_bytes(full_bytes, editor.names, editor.limits)
+    (ROOT/"motions/xgoduck_fast_run_full.json").write_bytes(full_bytes)
     maximum_speed = float(np.max(np.abs(np.roll(positions,-1,axis=1)-positions))/(PERIOD/count))
     assert max(errors) < .003, f"IK error {max(errors)}"
     assert min(sole_heights) > -.001, f"sole penetration {min(sole_heights)}"
