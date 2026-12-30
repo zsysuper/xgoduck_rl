@@ -32,6 +32,7 @@ From the repository root:
 
 ```bash
 uv run train Mjlab-Velocity-Flat-XgoDuck --env.scene.num-envs 4096
+uv run train Mjlab-Run-Flat-XgoDuck --env.scene.num-envs 2048
 uv run train Mjlab-StandUp-Flat-XgoDuck --env.scene.num-envs 4096
 uv run train Mjlab-Velocity-Swizzle-XgoDuck --env.scene.num-envs 4096
 ```
@@ -42,6 +43,7 @@ uv run train Mjlab-Velocity-Swizzle-XgoDuck --env.scene.num-envs 4096
 |---|---|---|
 | `Mjlab-Velocity-Flat-XgoDuck` | flat | `logs/rsl_rl/xgoduck_velocity/` |
 | `Mjlab-Velocity-Rough-XgoDuck` | rough | `logs/rsl_rl/xgoduck_velocity/` |
+| `Mjlab-Run-Flat-XgoDuck` | flat | `logs/rsl_rl/xgoduck_run/` |
 | `Mjlab-StandUp-Flat-XgoDuck` | flat | `logs/rsl_rl/xgoduck_standup/` |
 | `Mjlab-StandUp-Rough-XgoDuck` | rough | `logs/rsl_rl/xgoduck_standup/` |
 | `Mjlab-RollerStandUp-Flat-XgoDuck` | flat | `logs/rsl_rl/xgoduck_roller_standup/` |
@@ -54,12 +56,15 @@ uv run train Mjlab-Velocity-Swizzle-XgoDuck --env.scene.num-envs 4096
 | `Mjlab-Roulade-Flat-XgoDuck` | flat | `logs/rsl_rl/xgoduck_roulade/` |
 | `Mjlab-Velocity-Swizzle-XgoDuck` | flat | `logs/rsl_rl/xgoduck_velocity_swizzle/` |
 
+Running learns from forward-speed commands, balance and foot-contact rewards; no reference NPZ or manually authored keyframes are needed. See the [running guide](docs/running.md) for the speed curriculum, training and validation.
+
 ## Play
 
 `play` with no checkpoint flag loads the newest `model_*.pt` in that task's experiment directory:
 
 ```bash
 uv run play Mjlab-Velocity-Flat-XgoDuck
+uv run play Mjlab-Run-Flat-XgoDuck
 uv run play Mjlab-Velocity-Swizzle-XgoDuck
 ```
 
