@@ -116,6 +116,14 @@ class BrowserEditor:
         gui, e = self.server.gui, self.editor
         css = Path(__file__).with_suffix(".css").read_text(encoding="utf-8")
         gui.add_html(f'<style>{css}</style><span id="motion-editor-style"></span>')
+        with gui.add_folder("动作控制", expand_by_default=True):
+            gui.add_html('<span id="editor-controls-column" hidden></span>')
+            self.build_controls(gui, e)
+        with gui.add_folder("关节角度", expand_by_default=True):
+            gui.add_html('<span id="editor-angles-column" hidden></span>')
+            self.build_joint_controls(gui, e)
+
+    def build_controls(self, gui, e):
         gui.add_html('<div class="editor-title"><div class="editor-symbol" aria-hidden="true">'
                      '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7">'
                      '<path d="M6 8h12v7H6zM9 5v3m6-3v3M9 15v4m6-4v4M3 10h3m12 0h3"/>'
@@ -193,21 +201,6 @@ class BrowserEditor:
                     control.on_update(self.guard(functools.partial(self.change_contact, foot)))
                     self.contact_controls.append(control)
                     self.edit_controls.append(control)
-            groups = (("头颈", "head", ("neck_pitch", "head_pitch", "head_yaw", "head_roll")),
-                      ("左腿", "left", tuple(n for n in e.names if n.startswith("left_"))),
-                      ("右腿", "right", tuple(n for n in e.names if n.startswith("right_"))))
-            for label, section, names in groups:
-                with gui.add_folder(label, expand_by_default=True):
-                    gui.add_html(f'<span id="editor-joints-{section}" hidden></span>')
-                    for name in names:
-                        i = e.names.index(name)
-                        lo, hi = np.degrees(e.limits[i])
-                        value = float(np.clip(round(float(np.degrees(e.home[i])), 4), lo, hi))
-                        slider = gui.add_slider(JOINT_LABELS[name], min=float(lo), max=float(hi),
-                                                step=0.1, initial_value=value, hint=name)
-                        slider.on_update(self.guard(functools.partial(self.change_joint, name)))
-                        self.joint_controls.append((name, slider))
-                        self.edit_controls.append(slider)
         with tabs.add_tab("文件"):
             self.filename = gui.add_text("动作文件名", self.file_name)
             self.filename.on_update(self.guard(self.change_filename))
@@ -264,6 +257,23 @@ class BrowserEditor:
                 "选择 XML 后点击加载，同一路径可重新加载；关节一致时沿用动作，否则按新场景初始姿态创建动作。"
                 "多个浏览器共享同一份模型和动作。"
             )
+
+    def build_joint_controls(self, gui, e):
+        groups = (("头颈", "head", ("neck_pitch", "head_pitch", "head_yaw", "head_roll")),
+                  ("左腿", "left", tuple(n for n in e.names if n.startswith("left_"))),
+                  ("右腿", "right", tuple(n for n in e.names if n.startswith("right_"))))
+        for label, section, names in groups:
+            with gui.add_folder(label, expand_by_default=True):
+                gui.add_html(f'<span id="editor-joints-{section}" hidden></span>')
+                for name in names:
+                    i = e.names.index(name)
+                    lo, hi = np.degrees(e.limits[i])
+                    value = float(np.clip(round(float(np.degrees(e.home[i])), 4), lo, hi))
+                    slider = gui.add_slider(JOINT_LABELS[name], min=float(lo), max=float(hi),
+                                            step=0.1, initial_value=value, hint=name)
+                    slider.on_update(self.guard(functools.partial(self.change_joint, name)))
+                    self.joint_controls.append((name, slider))
+                    self.edit_controls.append(slider)
 
     def build_scene_controls(self, gui):
         with gui.add_folder("模型场景", expand_by_default=True):

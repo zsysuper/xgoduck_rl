@@ -2,7 +2,7 @@
 (() => {
   document.title = "HuskyDuck 动作编辑器";
   const key = "xgoduck.motion-editor.preferences.v1";
-  const booleanKeys = ["showStats", "logCamera", "enableOrbitCrosshair", "dark_mode", "show_logo"];
+  const booleanKeys = ["showStats", "logCamera", "enableOrbitCrosshair", "dark_mode", "show_logo", "wide_panel"];
   const dprs = [null, 0.5, 1, 1.5, 2];
   const bound = new WeakSet();
   let guiStore;
@@ -203,6 +203,57 @@
     saved = next;
     try { localStorage.setItem(key, JSON.stringify(saved)); } catch { /* Keep current settings usable. */ }
   }
+  const wideViewport = window.matchMedia("(min-width: 900px)");
+  function applyPanelLayout() {
+    const wide = saved.wide_panel === true && wideViewport.matches;
+    document.documentElement.dataset.editorLayout = wide ? "wide" : "vertical";
+    const button = document.querySelector(".editor-layout-toggle");
+    if (button) {
+      button.textContent = wide ? "纵向面板" : "横屏面板";
+      button.setAttribute("aria-pressed", String(wide));
+      button.disabled = !wideViewport.matches;
+      button.title = wideViewport.matches ? "切换控制面板布局" : "窗口加宽后可使用横屏面板";
+    }
+    const panel = document.querySelector('[data-testid="floating-panel"]:has(#motion-editor-style)');
+    if (!panel) return;
+    // Width changes must not leave a previously dragged panel off-screen.
+    const rect = panel.getBoundingClientRect();
+    const left = Math.max(12, Math.min(rect.left, window.innerWidth - rect.width - 12));
+    if (Math.abs(left - rect.left) > 1) {
+      panel.style.left = `${left}px`;
+      panel.style.right = "auto";
+    }
+  }
+  function attachPanelLayout() {
+    for (const [marker, name] of [["editor-controls-column", "controls"], ["editor-angles-column", "angles"]]) {
+      const column = document.getElementById(marker)?.closest(".mantine-Paper-root[data-with-border]");
+      if (column && !column.classList.contains("editor-layout-column")) {
+        column.classList.add("editor-layout-column", `editor-layout-${name}`);
+        column.parentElement.classList.add("editor-layout-grid");
+        column.setAttribute("role", "region");
+        column.setAttribute("aria-label", name === "controls" ? "回放与帧数据" : "关节角度");
+        column.tabIndex = 0;
+      }
+    }
+    const panel = document.querySelector('[data-testid="floating-panel"]:has(#motion-editor-style)');
+    const handle = panel?.querySelector('[data-testid="floating-panel-handle"]');
+    if (!handle || handle.querySelector(".editor-layout-toggle")) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "editor-layout-toggle";
+    button.addEventListener("pointerdown", (event) => event.stopPropagation());
+    button.addEventListener("click", (event) => {
+      event.stopPropagation();
+      save({ wide_panel: !(saved.wide_panel === true) });
+      panel.querySelector(".mantine-ScrollArea-viewport")?.scrollTo(0, 0);
+      panel.querySelectorAll(".editor-layout-column").forEach((column) => column.scrollTo(0, 0));
+      applyPanelLayout();
+    });
+    handle.appendChild(button);
+    applyPanelLayout();
+  }
+  window.addEventListener("resize", applyPanelLayout);
+  applyPanelLayout();
   function attachHeightGrip() {
     const panel = document.querySelector('[data-testid="floating-panel"]:has(#motion-editor-style)');
     if (!panel || panel.querySelector(".editor-height-grip")) return;
@@ -245,7 +296,7 @@
     if (scheduled) return;
     scheduled = true;
     requestAnimationFrame(() => {
-      scheduled = false; attachHeightGrip(); decorateFrameControls(); labelColorControl(); stabilizeTabs(); restoreAppearanceControl();
+      scheduled = false; attachPanelLayout(); attachHeightGrip(); decorateFrameControls(); labelColorControl(); stabilizeTabs(); restoreAppearanceControl();
     });
   }).observe(document.documentElement, { childList: true, subtree: true });
   window.XgoDuckPreferences = {

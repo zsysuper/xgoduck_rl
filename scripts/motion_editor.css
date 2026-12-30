@@ -784,3 +784,96 @@ body:has(#motion-editor-style) [data-editor-glass="group"][data-glass-ready] {
   body:has(#motion-editor-style) [data-editor-glass="checkbox"] svg { animation: none !important; }
   body:has(#motion-editor-style) .mantine-ColorInput-dropdown[data-editor-glass="menu"] { animation: none !important; }
 }
+
+/* Native folders provide stable React containers; only their layout changes. */
+body:has(#motion-editor-style) .mantine-Paper-root.editor-layout-column {
+  display: block !important;
+  position: relative;
+  width: 100% !important;
+  min-width: 0;
+  margin: 0 !important;
+  padding: 0 !important;
+  border: 0 !important;
+  border-radius: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+}
+body:has(#motion-editor-style) .editor-layout-column > .mantine-Paper-root,
+body:has(#motion-editor-style) div:has(> :is(#editor-controls-column, #editor-angles-column)) {
+  display: none !important;
+}
+body:has(#motion-editor-style) .editor-layout-column > .mantine-Collapse-root,
+body:has(#motion-editor-style) .editor-layout-column > .mantine-Collapse-root > div {
+  overflow: visible !important;
+}
+body:has(#motion-editor-style) .editor-layout-column:focus-visible {
+  outline: 2px solid var(--editor-blue);
+  outline-offset: -2px;
+}
+.editor-layout-toggle {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 5px 12px;
+  border: 1px solid var(--editor-control-border);
+  border-radius: 999px;
+  background: var(--editor-control);
+  color: var(--editor-ink);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.editor-layout-toggle:focus-visible {
+  outline: 2px solid var(--editor-blue);
+  outline-offset: 2px;
+}
+.editor-layout-toggle:disabled { opacity: .45; cursor: default; }
+html[data-editor-layout="vertical"] body:has(#motion-editor-style):has(.mantine-Tabs-panel[style*="display: none"] .editor-frame-summary)
+  .editor-layout-angles {
+  display: none !important;
+}
+html[data-editor-layout="wide"] [data-testid="floating-panel"]:has(#motion-editor-style) {
+  width: min(1060px, calc(100vw - 24px)) !important;
+}
+html[data-editor-layout="wide"] .mantine-ScrollArea-viewport:has(#motion-editor-style) {
+  overflow: hidden !important;
+}
+html[data-editor-layout="wide"] .editor-layout-grid {
+  display: grid !important;
+  grid-template-columns: minmax(320px, 2fr) minmax(0, 3fr);
+  gap: 12px;
+  height: var(--editor-content-height, calc(100dvh - 80px));
+  max-height: calc(100dvh - 80px);
+  padding: 0 0 18px !important;
+}
+html[data-editor-layout="wide"] div:has(> #motion-editor-style) { display: none; }
+html[data-editor-layout="wide"] body:has(#motion-editor-style) .editor-layout-column {
+  height: 100%;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--editor-control-border) transparent;
+  padding: 0 2px 16px !important;
+}
+html[data-editor-layout="wide"] body:has(#motion-editor-style) .editor-layout-controls {
+  grid-column: 1;
+  grid-row: 1;
+}
+html[data-editor-layout="wide"] body:has(#motion-editor-style) .editor-layout-angles {
+  grid-column: 2;
+  grid-row: 1;
+  border-left: 1px solid var(--editor-separator) !important;
+  padding-left: 8px !important;
+}
+html[data-editor-layout="wide"] body:has(#motion-editor-style)
+  .editor-layout-angles .mantine-Paper-root[data-with-border]:has(#editor-joints-left),
+html[data-editor-layout="wide"] body:has(#motion-editor-style)
+  .editor-layout-angles .mantine-Paper-root[data-with-border]:has(#editor-joints-right) {
+  display: inline-block;
+  width: calc(50% - 20px);
+  vertical-align: top;
+}
+html[data-editor-layout="wide"] body:has(#motion-editor-style) .mantine-Tabs-panel {
+  min-height: 0;
+}

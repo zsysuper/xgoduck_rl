@@ -41,7 +41,7 @@ const SELECTORS: [Kind, string][] = [
   ['panel', PANEL],
   // On small screens Viser uses a docked Paper instead of a floating panel.
   ['panel', '.mantine-Paper-root:has(#motion-editor-style):not([data-with-border])'],
-  ['group', '.mantine-Paper-root[data-with-border]'],
+  ['group', '.mantine-Paper-root[data-with-border]:not(:has(#editor-controls-column, #editor-angles-column))'],
   ['button', '.mantine-Button-root, .mantine-ActionIcon-root, .mantine-NumberInput-control'],
   ['thumb', '.mantine-Slider-thumb, .mantine-ColorInput-thumb'],
   ['tabs', '.mantine-Tabs-list'],
